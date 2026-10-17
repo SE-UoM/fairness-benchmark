@@ -10,6 +10,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
+from threading import Lock
+
+# Thread-safe counter
+counter_lock = Lock()
+datasets_count = 0
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -22,8 +27,10 @@ BASE = {
 }
 
 
-def fetch_year(year):
-    """Fetch all DOIs for a given year with retry logic."""
+def fetch_year(year, total_expected):
+    """Fetch all DOIs for a given year with retry logic and progress display."""
+    global datasets_count
+    logger.info(f"Fetching year {year}...")
     s = requests.Session()
     url, params = API, {**BASE, "published": year, "page[size]": 1000, "page[cursor]": 1}
     rows = []
@@ -54,29 +61,38 @@ def fetch_year(year):
                     "title": (a["titles"] or [{}])[0].get("title"),
                     "year": a["publicationYear"]
                 })
+
+            # Update counter and show progress
+            with counter_lock:
+                datasets_count += len(r["data"])
+                progress = f"{datasets_count}/{total_expected}"
+                logger.info(f"Year {year} page {pages}: {progress} datasets")
+
             url, params = r["links"].get("next"), None
-        logger.info(f"Year {year}: {len(rows)} DOIs ({pages} pages)")
+        logger.info(f"✓ Year {year}: {len(rows)} DOIs ({pages} pages)")
     except Exception as e:
-        logger.error(f"Year {year}: {e}")
+        logger.error(f"✗ Year {year}: {e}")
     return rows
 
 
 logger.info("Starting fetch...")
+
+# Get total expected datasets
+logger.info("Getting total dataset count...")
+total_expected = requests.get(API, params={**BASE, "page[size]": 0}, timeout=60).json()["meta"]["total"]
+logger.info(f"Expected total: {total_expected} datasets")
+
 years = range(2010, date.today().year + 2)
 
 with ThreadPoolExecutor(8) as pool:
-    results = list(pool.map(fetch_year, years))
+    results = list(pool.map(lambda y: fetch_year(y, total_expected), years))
     rows = [row for chunk in results for row in chunk]
 
-logger.info(f"Fetched {len(rows)} total DOIs")
-
-# Validate
-logger.info("Validating against API...")
-total = requests.get(API, params={**BASE, "page[size]": 0}, timeout=60).json()["meta"]["total"]
-if len(rows) != total:
-    logger.warning(f"Got {len(rows)} of {total} DOIs (ones without a publication year are missed)")
+logger.info(f"✓ Fetched {len(rows)} total DOIs")
+if len(rows) != total_expected:
+    logger.warning(f"Got {len(rows)} of {total_expected} DOIs (ones without a publication year are missed)")
 else:
-    logger.info(f"✓ All {total} DOIs retrieved")
+    logger.info(f"✓ All {total_expected} DOIs retrieved")
 
 # Write to CSV
 logger.info("Writing to CSV...")
