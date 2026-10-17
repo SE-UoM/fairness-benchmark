@@ -12,12 +12,28 @@ from datetime import date
 from pathlib import Path
 from threading import Lock
 
-# Thread-safe counter
+# Thread-safe counter and timing
 counter_lock = Lock()
 datasets_count = 0
+start_time = None
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
+
+
+def format_time(seconds):
+    """Format seconds to human-readable format."""
+    if seconds < 0:
+        return "N/A"
+    hours = int(seconds // 3600)
+    mins = int((seconds % 3600) // 60)
+    secs = int(seconds % 60)
+    if hours > 0:
+        return f"{hours}h {mins}m {secs}s"
+    elif mins > 0:
+        return f"{mins}m {secs}s"
+    else:
+        return f"{secs}s"
 
 API = "https://api.datacite.org/dois"
 BASE = {
@@ -62,11 +78,17 @@ def fetch_year(year, total_expected):
                     "year": a["publicationYear"]
                 })
 
-            # Update counter and show progress
+            # Update counter and show progress with ETA
             with counter_lock:
                 datasets_count += len(r["data"])
+                elapsed = time.time() - start_time
+                speed = datasets_count / elapsed if elapsed > 0 else 0
+                remaining = total_expected - datasets_count
+                eta_secs = remaining / speed if speed > 0 else 0
+                eta_str = format_time(eta_secs)
+
                 progress = f"{datasets_count}/{total_expected}"
-                logger.info(f"Year {year} page {pages}: {progress} datasets")
+                logger.info(f"Year {year} page {pages}: {progress} | {speed:.1f} ds/s | ETA: {eta_str}")
 
             url, params = r["links"].get("next"), None
         logger.info(f"✓ Year {year}: {len(rows)} DOIs ({pages} pages)")
@@ -76,6 +98,7 @@ def fetch_year(year, total_expected):
 
 
 logger.info("Starting fetch...")
+start_time = time.time()
 
 # Get total expected datasets
 logger.info("Getting total dataset count...")
@@ -88,7 +111,8 @@ with ThreadPoolExecutor(8) as pool:
     results = list(pool.map(lambda y: fetch_year(y, total_expected), years))
     rows = [row for chunk in results for row in chunk]
 
-logger.info(f"✓ Fetched {len(rows)} total DOIs")
+elapsed_total = time.time() - start_time
+logger.info(f"✓ Fetched {len(rows)} total DOIs in {format_time(elapsed_total)}")
 if len(rows) != total_expected:
     logger.warning(f"Got {len(rows)} of {total_expected} DOIs (ones without a publication year are missed)")
 else:
