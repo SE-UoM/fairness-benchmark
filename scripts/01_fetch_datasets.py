@@ -2,25 +2,29 @@
 Fetch all dataset metadata from DataCite and save as CSV.
 Output: data/datasets_metadata.csv
 
-Resumable: each finished year is checkpointed to data/datasets_metadata_<YEAR>.csv.
-Re-running skips those years; once every year is done they are merged and deleted.
+Resumable at page level: each page is appended to data/datasets_metadata_<YEAR>.part.csv
+and the cursor saved to data/datasets_metadata_<YEAR>.state.json, so Ctrl+C or a crash
+loses at most the page in flight. A finished year becomes data/datasets_metadata_<YEAR>.csv;
+once every year is done they are merged and deleted.
 """
 
 import requests
 import csv
+import json
 import logging
 import time
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from threading import Lock, Semaphore, Thread
+from threading import Event, Lock, Semaphore, Thread
 from urllib.parse import urlparse, parse_qs
 
 # Thread-safe counter and timing
 counter_lock = Lock()
 datasets_count = 0
 start_time = None
+stop = Event()  # Set on Ctrl+C: workers stop after their current page
 
 # Adaptive backoff state
 backoff_state = {
@@ -79,6 +83,23 @@ def checkpoint_done(year):
         return False
 
 
+def part_file(year):
+    """Rows fetched so far for an unfinished year."""
+    return DATA_DIR / f"datasets_metadata_{year}.part.csv"
+
+
+def state_file(year):
+    """Resume point for an unfinished year: next cursor, rows done, valid byte length of the part file."""
+    return DATA_DIR / f"datasets_metadata_{year}.state.json"
+
+
+def load_state(year):
+    try:
+        return json.loads(state_file(year).read_text())
+    except FileNotFoundError:
+        return None
+
+
 def next_cursor(links):
     """Pull the cursor token out of the API's `next` link (None = last page).
 
@@ -113,15 +134,24 @@ def parse_row(d):
 
 
 def fetch_year(year, total_expected):
-    """Fetch all DOIs for a year and checkpoint them. Returns True if the year completed."""
+    """Fetch all DOIs for a year, persisting after every page. Returns True if the year completed."""
     global datasets_count
-    logger.info(f"Fetching year {year}...")
     s = requests.Session()
-    cursor = "*"  # "*" starts a fresh cursor-paginated scan
-    rows = []
     pages = 0
+    state = load_state(year)
+    if state and part_file(year).exists():
+        cursor, rows_done = state["cursor"], state["rows"]
+        # Drop anything appended after the last saved state (crash between append and state save)
+        with open(part_file(year), "r+b") as f:
+            f.truncate(state["offset"])
+        logger.info(f"Resuming year {year} at row {rows_done}...")
+    else:
+        cursor, rows_done = "*", 0  # "*" starts a fresh cursor-paginated scan
+        with open(part_file(year), "w", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, fieldnames=FIELDNAMES).writeheader()
+        logger.info(f"Fetching year {year}...")
     try:
-        while cursor:
+        while cursor and not stop.is_set():
             params = {**BASE, "published": year, "page[size]": PAGE_SIZE, "page[cursor]": cursor}
             # Acquire semaphore to limit concurrency
             backoff_state["semaphore"].acquire()
@@ -174,7 +204,20 @@ def fetch_year(year, total_expected):
             r = r.json()
             pages += 1
             data = r.get("data") or []
-            rows.extend(parse_row(d) for d in data)
+            cursor = next_cursor(r.get("links"))
+
+            # Append the page and fsync it, then save the state pointing past it. State is
+            # written via .tmp + rename, so it always describes rows that are on disk.
+            with open(part_file(year), "a", newline="", encoding="utf-8") as f:
+                csv.DictWriter(f, fieldnames=FIELDNAMES).writerows(parse_row(d) for d in data)
+                f.flush()
+                os.fsync(f.fileno())
+            rows_done += len(data)
+            tmp_state = state_file(year).with_suffix(".json.tmp")
+            tmp_state.write_text(json.dumps(
+                {"cursor": cursor, "rows": rows_done, "offset": part_file(year).stat().st_size}
+            ))
+            os.replace(tmp_state, state_file(year))
 
             # Update counter and show progress with ETA
             with counter_lock:
@@ -188,20 +231,17 @@ def fetch_year(year, total_expected):
                 progress = f"{datasets_count}/{total_expected}"
                 logger.info(f"Year {year} page {pages}: {progress} | {speed:.1f} ds/s | ETA: {eta_str}")
 
-            cursor = next_cursor(r.get("links"))
+        if cursor:  # stopped by Ctrl+C; part + state stay for the next run
+            logger.info(f"Year {year}: paused at row {rows_done}")
+            return False
 
-        # Checkpoint: write to .tmp then rename, so a year file only ever exists complete
-        # (a crash mid-write leaves just the .tmp, and the year is refetched next run).
-        tmp = year_file(year).with_suffix(".csv.tmp")
-        with open(tmp, "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=FIELDNAMES)
-            w.writeheader()
-            w.writerows(rows)
-        os.replace(tmp, year_file(year))
-        logger.info(f"✓ Year {year}: {len(rows)} DOIs ({pages} pages) -> {year_file(year)}")
+        # Year complete: promote the part file to the year checkpoint, then drop the state
+        os.replace(part_file(year), year_file(year))
+        state_file(year).unlink(missing_ok=True)
+        logger.info(f"✓ Year {year}: {rows_done} DOIs -> {year_file(year)}")
         return True
     except Exception as e:
-        # No checkpoint written: partial data is discarded and the year retried on next run
+        # Part + state are kept: the next run resumes this year from the last saved page
         logger.error(f"✗ Year {year}: {e}")
         return False
 
@@ -226,14 +266,28 @@ if pending:
     total_expected = requests.get(
         API, params={**BASE, "published": ",".join(map(str, pending)), "page[size]": 0}, timeout=60
     ).json()["meta"]["total"]
+    # Rows already saved from paused years don't count toward the remaining work
+    total_expected -= sum((load_state(y) or {}).get("rows", 0) for y in pending)
     logger.info(f"Expected total: {total_expected} datasets")
 
     # Initialize adaptive backoff
     backoff_state["semaphore"] = Semaphore(backoff_state["max_workers"])
     logger.info(f"Starting with {backoff_state['max_workers']} concurrent workers (adaptive)")
 
-    with ThreadPoolExecutor(backoff_state["max_workers"]) as pool:
-        ok = all(list(pool.map(lambda y: fetch_year(y, total_expected), pending)))
+    # Poll instead of blocking in pool.map: on Windows a blocking wait swallows Ctrl+C
+    pool = ThreadPoolExecutor(backoff_state["max_workers"])
+    futures = [pool.submit(fetch_year, y, total_expected) for y in pending]
+    try:
+        while not all(f.done() for f in futures):
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        stop.set()
+        logger.warning("Interrupted: saving in-flight pages (up to ~1 min)...")
+        pool.shutdown(wait=True, cancel_futures=True)
+        logger.warning("Progress saved. Re-run to resume.")
+        raise SystemExit(130)
+    pool.shutdown()
+    ok = all(f.result() for f in futures)
 
     # Log final backoff state
     logger.info(f"Final state: delay={backoff_state['delay']:.2f}s, workers={backoff_state['max_workers']}, errors={backoff_state['error_count']}")
@@ -242,7 +296,7 @@ if pending:
 if not ok:
     # Keep the checkpoints so the next run only refetches the failed years
     failed = [y for y in years if not checkpoint_done(y)]
-    logger.error(f"Years {failed} failed; checkpoints kept. Re-run to resume.")
+    logger.error(f"Years {failed} failed; progress kept. Re-run to resume.")
     raise SystemExit(1)
 
 # Merge: stream every year checkpoint into a temp master file, atomically swap it in,
@@ -262,5 +316,6 @@ with open(tmp_output, "w", newline="", encoding="utf-8") as out:
 os.replace(tmp_output, OUTPUT)
 for y in years:
     year_file(y).unlink()
+    state_file(y).unlink(missing_ok=True)  # left behind if a crash hit between promote and unlink
 
 logger.info(f"✓ Done: wrote {total_rows} rows to {OUTPUT}")
