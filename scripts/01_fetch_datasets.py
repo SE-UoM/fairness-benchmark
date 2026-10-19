@@ -23,8 +23,10 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
-from threading import Event, Lock, Semaphore, Thread
+from threading import Event, Lock
 from urllib.parse import urlparse, parse_qs
+
+from dotenv import load_dotenv
 
 # Thread-safe counter and timing
 counter_lock = Lock()
@@ -32,17 +34,32 @@ datasets_count = 0
 start_time = None
 stop = Event()  # Set on Ctrl+C: workers stop after their current page
 
-# Adaptive backoff state
-backoff_state = {
-    "delay": 0.1,  # Current delay between requests (seconds)
-    "error_count": 0,  # Consecutive errors
-    # Network-bound, not CPU-bound; override with WORKERS=N
-    "max_workers": int(os.environ.get("WORKERS") or 16),
-    "semaphore": None  # Will be initialized later
-}
-backoff_lock = Lock()  # Guards read-modify-write on backoff_state
+# Network-bound, not CPU-bound; override with WORKERS=N. The pacer caps throughput, so workers
+# only need to cover request latency (~3 req/s x ~2 s per page = ~7 in flight).
+WORKERS = int(os.environ.get("WORKERS") or 16)
 
-RATE_LIMIT_CODES = {429, 502, 503}  # Codes that indicate rate limiting
+# DataCite allows 1000 requests / 5 min per IP for "identified" clients (email in User-Agent),
+# https://support.datacite.org/docs/rate-limit. Every request, retries included, goes through
+# pace(), which spaces them evenly at 95% of that, shared across all threads.
+# ponytail: hardcoded to the identified tier; authenticated credentials would allow 3000.
+# The email comes from CONTACT_EMAIL in the gitignored .env; without it we'd be over the anonymous limit.
+load_dotenv()
+if not os.environ.get("CONTACT_EMAIL"):
+    raise SystemExit("Set CONTACT_EMAIL in .env (see .env.example)")
+HEADERS = {"User-Agent": f"raise-research (mailto:{os.environ['CONTACT_EMAIL']})"}
+INTERVAL = 300 / (1000 * 0.95)  # seconds between requests, ~0.32 s
+pace_lock = Lock()
+next_slot = 0.0
+
+
+def pace():
+    """Block until this thread's turn: hands out request slots INTERVAL apart."""
+    global next_slot
+    with pace_lock:
+        now = time.monotonic()
+        slot = max(next_slot, now)
+        next_slot = slot + INTERVAL
+    time.sleep(slot - now)
 
 DATA_DIR = Path("data")
 SLICE_DIR = DATA_DIR / "slices"
@@ -86,20 +103,29 @@ def created_query(start, end):
     return f"created:[{start} TO {end}}}"
 
 
-def count(start, end):
-    """Number of matching DOIs created in [start, end)."""
-    for attempt in range(6):
+def get(session, params, label):
+    """Paced GET with incremental backoff; returns the parsed JSON."""
+    for attempt in range(9):  # backoff 2s..256s, ~8.5 min total: enough to wait out a 429 window
+        pace()
         try:
-            r = requests.get(API, params={**BASE, "query": created_query(start, end), "page[size]": 0}, timeout=60)
+            r = session.get(API, params=params, headers=HEADERS, timeout=60)
             r.raise_for_status()
-            return r.json()["meta"]["total"]
+            return r.json()
         except requests.exceptions.RequestException as e:
-            if attempt == 5:
+            if attempt == 8:
                 raise
             resp = getattr(e, "response", None)
             wait = float((resp is not None and resp.headers.get("Retry-After")) or 2 ** (attempt + 1))
-            logger.warning(f"Count {start}..{end}: {e.__class__.__name__}, retrying in {wait:.0f}s...")
-            time.sleep(wait)
+            reason = f"HTTP {resp.status_code}" if resp is not None else e.__class__.__name__
+            logger.warning(f"{label}: {reason}, retrying in {wait:.0f}s...")
+            if stop.wait(wait):  # Ctrl+C cuts the wait short; the slice keeps its part + state
+                raise
+
+
+def count(start, end):
+    """Number of matching DOIs created in [start, end)."""
+    params = {**BASE, "query": created_query(start, end), "page[size]": 0}
+    return get(requests, params, f"Count {start}..{end}")["meta"]["total"]
 
 
 def build_plan():
@@ -108,7 +134,7 @@ def build_plan():
     expected = count(lo, hi)
     logger.info(f"Planning slices for {expected} datasets created before {hi}...")
     todo, leaves = [(lo, hi, expected)], []
-    with ThreadPoolExecutor(backoff_state["max_workers"]) as pool:
+    with ThreadPoolExecutor(WORKERS) as pool:
         while todo:
             halves = []
             for s, e, n in todo:
@@ -226,55 +252,7 @@ def fetch_slice(sl, total_expected):
     try:
         while cursor and not stop.is_set():
             params = {**BASE, "query": query, "page[size]": PAGE_SIZE, "page[cursor]": cursor}
-            # Acquire semaphore to limit concurrency
-            backoff_state["semaphore"].acquire()
-            try:
-                retries = 3
-                while retries > 0:
-                    try:
-                        r = s.get(API, params=params, timeout=60)
-                        r.raise_for_status()
-                        # Success: reset error count
-                        backoff_state["error_count"] = 0
-                        break
-                    except requests.exceptions.HTTPError as e:
-                        status = e.response.status_code
-                        retries -= 1
-
-                        # Check if rate limiting
-                        if status in RATE_LIMIT_CODES:
-                            with backoff_lock:
-                                backoff_state["error_count"] += 1
-                                # Increase delay and reduce workers on repeated errors
-                                if backoff_state["error_count"] > 2:
-                                    backoff_state["delay"] *= 1.5
-                                    if backoff_state["max_workers"] > 1:
-                                        backoff_state["max_workers"] -= 1
-                                        # Retire one semaphore permit for good: a daemon thread takes the
-                                        # next one released and never gives it back. The pool keeps its
-                                        # threads, but only max_workers of them can be in a request.
-                                        Thread(target=backoff_state["semaphore"].acquire, daemon=True).start()
-                                    logger.warning(f"Rate limited (error {backoff_state['error_count']}): delay={backoff_state['delay']:.2f}s, workers={backoff_state['max_workers']}")
-
-                        if retries == 0:
-                            raise
-
-                        wait = 2 ** (3 - retries) + backoff_state["delay"]
-                        logger.warning(f"Slice {name}: HTTP {status}, retrying in {wait:.1f}s...")
-                        time.sleep(wait)
-                    except requests.exceptions.RequestException as e:
-                        retries -= 1
-                        if retries == 0:
-                            raise
-                        wait = 2 ** (3 - retries) + backoff_state["delay"]
-                        logger.warning(f"Slice {name}: {e}, retrying in {wait:.1f}s...")
-                        time.sleep(wait)
-            finally:
-                # Release semaphore and add inter-request delay
-                backoff_state["semaphore"].release()
-                time.sleep(backoff_state["delay"])
-
-            r = r.json()
+            r = get(s, params, f"Slice {name}")
             pages += 1
             data = r.get("data") or []
             cursor = next_cursor(r.get("links"))
@@ -343,15 +321,13 @@ if pending:
     total_expected -= sum((load_state(sl["name"]) or {}).get("rows", 0) for sl in pending)
     logger.info(f"Expected total: {total_expected} datasets")
 
-    # Initialize adaptive backoff
-    backoff_state["semaphore"] = Semaphore(backoff_state["max_workers"])
-    logger.info(f"Starting with {backoff_state['max_workers']} concurrent workers (adaptive)")
+    logger.info(f"Starting with {WORKERS} workers, paced to {1 / INTERVAL:.2f} req/s")
 
     # Biggest slices first, so a huge one doesn't start last and run alone at the end
     pending.sort(key=lambda sl: -sl["rows"])
 
     # Poll instead of blocking in pool.map: on Windows a blocking wait swallows Ctrl+C
-    pool = ThreadPoolExecutor(backoff_state["max_workers"])
+    pool = ThreadPoolExecutor(WORKERS)
     futures = [pool.submit(fetch_slice, sl, total_expected) for sl in pending]
     try:
         while not all(f.done() for f in futures):
@@ -365,8 +341,6 @@ if pending:
     pool.shutdown()
     ok = all(f.result() for f in futures)
 
-    # Log final backoff state
-    logger.info(f"Final state: delay={backoff_state['delay']:.2f}s, workers={backoff_state['max_workers']}, errors={backoff_state['error_count']}")
     logger.info(f"Fetched {datasets_count} DOIs in {format_time(time.time() - start_time)}")
 
 if not ok:
