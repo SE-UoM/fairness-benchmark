@@ -1,1 +1,6 @@
+# AI Agents & Tools
 .claude/
+
+# Python
+__pycache__/
+*.pyc
