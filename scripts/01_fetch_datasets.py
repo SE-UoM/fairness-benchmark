@@ -2,10 +2,16 @@
 Fetch all dataset metadata from DataCite and save as CSV.
 Output: data/datasets_metadata.csv
 
-Resumable at page level: each page is appended to data/datasets_metadata_<YEAR>.part.csv
-and the cursor saved to data/datasets_metadata_<YEAR>.state.json, so Ctrl+C or a crash
-loses at most the page in flight. A finished year becomes data/datasets_metadata_<YEAR>.csv;
-once every year is done they are merged and deleted.
+Cursor paging is sequential per query, so the work is split into many independent slices
+by DOI creation date (`created:[a TO b}`), each with its own cursor, so many workers run at once.
+The slice plan is built once by bisecting date ranges until each holds <= MAX_SLICE rows,
+then saved to data/slices/plan.json so every resumed run uses the exact same slices.
+The plan is a snapshot: DOIs created on or after the plan date are not fetched.
+
+Resumable at page level: each page is appended to data/slices/<SLICE>.part.csv and the cursor
+saved to data/slices/<SLICE>.state.json, so Ctrl+C or a crash loses at most the page in flight.
+A finished slice becomes data/slices/<SLICE>.csv; once every slice is done they are merged and deleted.
+Delete data/slices/ to start over with a fresh plan.
 """
 
 import requests
@@ -15,7 +21,7 @@ import logging
 import time
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from threading import Event, Lock, Semaphore, Thread
 from urllib.parse import urlparse, parse_qs
@@ -30,7 +36,8 @@ stop = Event()  # Set on Ctrl+C: workers stop after their current page
 backoff_state = {
     "delay": 0.1,  # Current delay between requests (seconds)
     "error_count": 0,  # Consecutive errors
-    "max_workers": max(1, os.cpu_count() // 2 if os.cpu_count() else 4),  # Start with CPU count / 2
+    # Network-bound, not CPU-bound; override with WORKERS=N
+    "max_workers": int(os.environ.get("WORKERS") or 16),
     "semaphore": None  # Will be initialized later
 }
 backoff_lock = Lock()  # Guards read-modify-write on backoff_state
@@ -38,9 +45,13 @@ backoff_lock = Lock()  # Guards read-modify-write on backoff_state
 RATE_LIMIT_CODES = {429, 502, 503}  # Codes that indicate rate limiting
 
 DATA_DIR = Path("data")
+SLICE_DIR = DATA_DIR / "slices"
+PLAN = SLICE_DIR / "plan.json"
 OUTPUT = DATA_DIR / "datasets_metadata.csv"
 FIELDNAMES = ["doi", "url", "title", "year", "publisher", "client_id"]
 PAGE_SIZE = 1000
+MAX_SLICE = 200_000  # ~15-20 min for one cursor stream; ranges are halved until under this (floor: 1 day)
+YEARS = ",".join(map(str, range(2010, date.today().year + 2)))  # publication years to fetch
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -64,38 +75,94 @@ API = "https://api.datacite.org/dois"
 BASE = {
     "resource-type-id": "dataset",
     "disable-facets": "true",
+    "published": YEARS,
     # "publisher" -> attributes.publisher (string), "client" -> relationships.client.data.id
     "fields[dois]": "doi,url,titles,publicationYear,publisher,client"
 }
 
 
-def year_file(year):
-    """Checkpoint file for one year. Only exists once that year fully completed."""
-    return DATA_DIR / f"datasets_metadata_{year}.csv"
+def created_query(start, end):
+    """DOIs created in [start, end): inclusive lower, exclusive upper, so adjacent slices never overlap."""
+    return f"created:[{start} TO {end}}}"
 
 
-def checkpoint_done(year):
+def count(start, end):
+    """Number of matching DOIs created in [start, end)."""
+    for attempt in range(6):
+        try:
+            r = requests.get(API, params={**BASE, "query": created_query(start, end), "page[size]": 0}, timeout=60)
+            r.raise_for_status()
+            return r.json()["meta"]["total"]
+        except requests.exceptions.RequestException as e:
+            if attempt == 5:
+                raise
+            resp = getattr(e, "response", None)
+            wait = float((resp is not None and resp.headers.get("Retry-After")) or 2 ** (attempt + 1))
+            logger.warning(f"Count {start}..{end}: {e.__class__.__name__}, retrying in {wait:.0f}s...")
+            time.sleep(wait)
+
+
+def build_plan():
+    """Bisect [1900-01-01, today) level by level until every range holds <= MAX_SLICE rows."""
+    lo, hi = date(1900, 1, 1), date.today()  # 1900..2100 matched the full total when this was written
+    expected = count(lo, hi)
+    logger.info(f"Planning slices for {expected} datasets created before {hi}...")
+    todo, leaves = [(lo, hi, expected)], []
+    with ThreadPoolExecutor(backoff_state["max_workers"]) as pool:
+        while todo:
+            halves = []
+            for s, e, n in todo:
+                if n == 0:
+                    continue
+                if n <= MAX_SLICE or (e - s).days <= 1:
+                    leaves.append({"name": f"{s}_{e}", "start": str(s), "end": str(e), "rows": n})
+                else:
+                    mid = s + timedelta(days=(e - s).days // 2)
+                    halves += [(s, mid), (mid, e)]
+            counts = list(pool.map(lambda r: count(*r), halves))
+            todo = [(s, e, n) for (s, e), n in zip(halves, counts)]
+            logger.info(f"  {len(leaves)} slices so far, {len(todo)} ranges left to split")
+    leaves.sort(key=lambda l: l["start"])
+    # The slices must add up to the whole, or something would be silently skipped
+    got = sum(l["rows"] for l in leaves)
+    if got != expected:
+        raise RuntimeError(f"Slice counts sum to {got}, expected {expected}; data changed mid-plan? Re-run.")
+    SLICE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = PLAN.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(leaves, indent=1))
+    os.replace(tmp, PLAN)
+    big = max(leaves, key=lambda l: l["rows"])
+    logger.info(f"Plan: {len(leaves)} slices, largest {big['name']} with {big['rows']} rows -> {PLAN}")
+    return leaves
+
+
+def done_file(name):
+    """Checkpoint file for one slice. Only exists once that slice fully completed."""
+    return SLICE_DIR / f"{name}.csv"
+
+
+def checkpoint_done(name):
     """A checkpoint counts only if it exists with the current header; old-schema files get refetched."""
     try:
-        with open(year_file(year), newline="", encoding="utf-8") as f:
+        with open(done_file(name), newline="", encoding="utf-8") as f:
             return next(csv.reader(f), None) == FIELDNAMES
     except FileNotFoundError:
         return False
 
 
-def part_file(year):
-    """Rows fetched so far for an unfinished year."""
-    return DATA_DIR / f"datasets_metadata_{year}.part.csv"
+def part_file(name):
+    """Rows fetched so far for an unfinished slice."""
+    return SLICE_DIR / f"{name}.part.csv"
 
 
-def state_file(year):
-    """Resume point for an unfinished year: next cursor, rows done, valid byte length of the part file."""
-    return DATA_DIR / f"datasets_metadata_{year}.state.json"
+def state_file(name):
+    """Resume point for an unfinished slice: next cursor, rows done, valid byte length of the part file."""
+    return SLICE_DIR / f"{name}.state.json"
 
 
-def load_state(year):
+def load_state(name):
     try:
-        return json.loads(state_file(year).read_text())
+        return json.loads(state_file(name).read_text())
     except FileNotFoundError:
         return None
 
@@ -133,26 +200,28 @@ def parse_row(d):
     }
 
 
-def fetch_year(year, total_expected):
-    """Fetch all DOIs for a year, persisting after every page. Returns True if the year completed."""
+def fetch_slice(sl, total_expected):
+    """Fetch all DOIs for one slice, persisting after every page. Returns True if the slice completed."""
     global datasets_count
+    name = sl["name"]
+    query = created_query(sl["start"], sl["end"])
     s = requests.Session()
     pages = 0
-    state = load_state(year)
-    if state and part_file(year).exists():
+    state = load_state(name)
+    if state and part_file(name).exists():
         cursor, rows_done = state["cursor"], state["rows"]
         # Drop anything appended after the last saved state (crash between append and state save)
-        with open(part_file(year), "r+b") as f:
+        with open(part_file(name), "r+b") as f:
             f.truncate(state["offset"])
-        logger.info(f"Resuming year {year} at row {rows_done}...")
+        logger.info(f"Resuming slice {name} at row {rows_done}...")
     else:
         cursor, rows_done = "*", 0  # "*" starts a fresh cursor-paginated scan
-        with open(part_file(year), "w", newline="", encoding="utf-8") as f:
+        with open(part_file(name), "w", newline="", encoding="utf-8") as f:
             csv.DictWriter(f, fieldnames=FIELDNAMES).writeheader()
-        logger.info(f"Fetching year {year}...")
+        logger.info(f"Fetching slice {name}...")
     try:
         while cursor and not stop.is_set():
-            params = {**BASE, "published": year, "page[size]": PAGE_SIZE, "page[cursor]": cursor}
+            params = {**BASE, "query": query, "page[size]": PAGE_SIZE, "page[cursor]": cursor}
             # Acquire semaphore to limit concurrency
             backoff_state["semaphore"].acquire()
             try:
@@ -187,14 +256,14 @@ def fetch_year(year, total_expected):
                             raise
 
                         wait = 2 ** (3 - retries) + backoff_state["delay"]
-                        logger.warning(f"Year {year}: HTTP {status}, retrying in {wait:.1f}s...")
+                        logger.warning(f"Slice {name}: HTTP {status}, retrying in {wait:.1f}s...")
                         time.sleep(wait)
                     except requests.exceptions.RequestException as e:
                         retries -= 1
                         if retries == 0:
                             raise
                         wait = 2 ** (3 - retries) + backoff_state["delay"]
-                        logger.warning(f"Year {year}: {e}, retrying in {wait:.1f}s...")
+                        logger.warning(f"Slice {name}: {e}, retrying in {wait:.1f}s...")
                         time.sleep(wait)
             finally:
                 # Release semaphore and add inter-request delay
@@ -208,16 +277,16 @@ def fetch_year(year, total_expected):
 
             # Append the page and fsync it, then save the state pointing past it. State is
             # written via .tmp + rename, so it always describes rows that are on disk.
-            with open(part_file(year), "a", newline="", encoding="utf-8") as f:
+            with open(part_file(name), "a", newline="", encoding="utf-8") as f:
                 csv.DictWriter(f, fieldnames=FIELDNAMES).writerows(parse_row(d) for d in data)
                 f.flush()
                 os.fsync(f.fileno())
             rows_done += len(data)
-            tmp_state = state_file(year).with_suffix(".json.tmp")
+            tmp_state = state_file(name).with_suffix(".json.tmp")
             tmp_state.write_text(json.dumps(
-                {"cursor": cursor, "rows": rows_done, "offset": part_file(year).stat().st_size}
+                {"cursor": cursor, "rows": rows_done, "offset": part_file(name).stat().st_size}
             ))
-            os.replace(tmp_state, state_file(year))
+            os.replace(tmp_state, state_file(name))
 
             # Update counter and show progress with ETA
             with counter_lock:
@@ -229,20 +298,20 @@ def fetch_year(year, total_expected):
                 eta_str = format_time(eta_secs)
 
                 progress = f"{datasets_count}/{total_expected}"
-                logger.info(f"Year {year} page {pages}: {progress} | {speed:.1f} ds/s | ETA: {eta_str}")
+                logger.info(f"Slice {name} page {pages}: {progress} | {speed:.1f} ds/s | ETA: {eta_str}")
 
         if cursor:  # stopped by Ctrl+C; part + state stay for the next run
-            logger.info(f"Year {year}: paused at row {rows_done}")
+            logger.info(f"Slice {name}: paused at row {rows_done}")
             return False
 
-        # Year complete: promote the part file to the year checkpoint, then drop the state
-        os.replace(part_file(year), year_file(year))
-        state_file(year).unlink(missing_ok=True)
-        logger.info(f"✓ Year {year}: {rows_done} DOIs -> {year_file(year)}")
+        # Slice complete: promote the part file to the slice checkpoint, then drop the state
+        os.replace(part_file(name), done_file(name))
+        state_file(name).unlink(missing_ok=True)
+        logger.info(f"✓ Slice {name}: {rows_done} DOIs -> {done_file(name)}")
         return True
     except Exception as e:
-        # Part + state are kept: the next run resumes this year from the last saved page
-        logger.error(f"✗ Year {year}: {e}")
+        # Part + state are kept: the next run resumes this slice from the last saved page
+        logger.error(f"✗ Slice {name}: {e}")
         return False
 
 
@@ -250,33 +319,36 @@ logger.info("Starting fetch...")
 start_time = time.time()
 DATA_DIR.mkdir(exist_ok=True)
 
-years = range(2010, date.today().year + 2)
+if PLAN.exists():
+    plan = json.loads(PLAN.read_text())
+    logger.info(f"Loaded plan with {len(plan)} slices from {PLAN}")
+else:
+    plan = build_plan()
 
-# Resume: skip every year that already has a completed checkpoint file
-pending = [y for y in years if not checkpoint_done(y)]
-skipped = len(years) - len(pending)
+# Resume: skip every slice that already has a completed checkpoint file
+pending = [sl for sl in plan if not checkpoint_done(sl["name"])]
+skipped = len(plan) - len(pending)
 if skipped:
-    logger.info(f"Resuming: {skipped} year(s) already checkpointed, {len(pending)} to fetch")
+    logger.info(f"Resuming: {skipped} slice(s) already checkpointed, {len(pending)} to fetch")
 
 ok = True
 if pending:
-    # Total for the pending years only (DataCite accepts a comma-separated year list),
+    # Planned counts for the pending slices, minus rows already saved from paused ones,
     # so progress and ETA reflect the work actually left
-    logger.info("Getting total dataset count...")
-    total_expected = requests.get(
-        API, params={**BASE, "published": ",".join(map(str, pending)), "page[size]": 0}, timeout=60
-    ).json()["meta"]["total"]
-    # Rows already saved from paused years don't count toward the remaining work
-    total_expected -= sum((load_state(y) or {}).get("rows", 0) for y in pending)
+    total_expected = sum(sl["rows"] for sl in pending)
+    total_expected -= sum((load_state(sl["name"]) or {}).get("rows", 0) for sl in pending)
     logger.info(f"Expected total: {total_expected} datasets")
 
     # Initialize adaptive backoff
     backoff_state["semaphore"] = Semaphore(backoff_state["max_workers"])
     logger.info(f"Starting with {backoff_state['max_workers']} concurrent workers (adaptive)")
 
+    # Biggest slices first, so a huge one doesn't start last and run alone at the end
+    pending.sort(key=lambda sl: -sl["rows"])
+
     # Poll instead of blocking in pool.map: on Windows a blocking wait swallows Ctrl+C
     pool = ThreadPoolExecutor(backoff_state["max_workers"])
-    futures = [pool.submit(fetch_year, y, total_expected) for y in pending]
+    futures = [pool.submit(fetch_slice, sl, total_expected) for sl in pending]
     try:
         while not all(f.done() for f in futures):
             time.sleep(0.5)
@@ -294,28 +366,29 @@ if pending:
     logger.info(f"Fetched {datasets_count} DOIs in {format_time(time.time() - start_time)}")
 
 if not ok:
-    # Keep the checkpoints so the next run only refetches the failed years
-    failed = [y for y in years if not checkpoint_done(y)]
-    logger.error(f"Years {failed} failed; progress kept. Re-run to resume.")
+    # Keep the checkpoints so the next run only refetches the failed slices
+    failed = [sl["name"] for sl in plan if not checkpoint_done(sl["name"])]
+    logger.error(f"{len(failed)} slice(s) failed {failed[:5]}...; progress kept. Re-run to resume.")
     raise SystemExit(1)
 
-# Merge: stream every year checkpoint into a temp master file, atomically swap it in,
+# Merge: stream every slice checkpoint into a temp master file, atomically swap it in,
 # and only then remove the checkpoints. A crash or error (e.g. the CSV is open in Excel)
 # at any point before the swap leaves the old master and every checkpoint untouched.
-logger.info("Merging year files...")
+logger.info("Merging slice files...")
 total_rows = 0
 tmp_output = OUTPUT.with_suffix(".csv.tmp")
 with open(tmp_output, "w", newline="", encoding="utf-8") as out:
     w = csv.DictWriter(out, fieldnames=FIELDNAMES)
     w.writeheader()
-    for y in years:
-        with open(year_file(y), newline="", encoding="utf-8") as f:
+    for sl in plan:
+        with open(done_file(sl["name"]), newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 w.writerow(row)
                 total_rows += 1
 os.replace(tmp_output, OUTPUT)
-for y in years:
-    year_file(y).unlink()
-    state_file(y).unlink(missing_ok=True)  # left behind if a crash hit between promote and unlink
+for sl in plan:
+    done_file(sl["name"]).unlink()
+    state_file(sl["name"]).unlink(missing_ok=True)  # left behind if a crash hit between promote and unlink
+PLAN.unlink()  # next run plans afresh
 
 logger.info(f"✓ Done: wrote {total_rows} rows to {OUTPUT}")
