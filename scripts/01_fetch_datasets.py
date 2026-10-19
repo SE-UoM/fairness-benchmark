@@ -12,6 +12,9 @@ Resumable at page level: each page is appended to data/slices/<SLICE>.part.csv a
 saved to data/slices/<SLICE>.state.json, so Ctrl+C or a crash loses at most the page in flight.
 A finished slice becomes data/slices/<SLICE>.csv; once every slice is done they are merged and deleted.
 Delete data/slices/ to start over with a fresh plan.
+
+Version links (IsVersionOf / IsPreviousVersionOf / IsNewVersionOf) are kept per row so
+02_dedupe_versions.py can group versions of one dataset; all other relation types are dropped.
 """
 
 import requests
@@ -65,7 +68,8 @@ DATA_DIR = Path("data")
 SLICE_DIR = DATA_DIR / "slices"
 PLAN = SLICE_DIR / "plan.json"
 OUTPUT = DATA_DIR / "datasets_metadata.csv"
-FIELDNAMES = ["doi", "url", "title", "year", "publisher", "client_id"]
+FIELDNAMES = ["doi", "url", "title", "year", "publisher", "client_id",
+              "version", "registered", "is_version_of", "is_previous_version_of", "is_new_version_of"]
 PAGE_SIZE = 1000
 MAX_SLICE = 200_000  # ~15-20 min for one cursor stream; ranges are halved until under this (floor: 1 day)
 YEARS = ",".join(map(str, range(2010, date.today().year + 2)))  # publication years to fetch
@@ -94,7 +98,7 @@ BASE = {
     "disable-facets": "true",
     "published": YEARS,
     # "publisher" -> attributes.publisher (string), "client" -> relationships.client.data.id
-    "fields[dois]": "doi,url,titles,publicationYear,publisher,client"
+    "fields[dois]": "doi,url,titles,publicationYear,publisher,client,version,relatedIdentifiers,registered"
 }
 
 
@@ -185,6 +189,12 @@ def part_file(name):
     return SLICE_DIR / f"{name}.part.csv"
 
 
+def part_matches(name):
+    """True if the part file was written with the current FIELDNAMES (else it can't be resumed)."""
+    with open(part_file(name), newline="", encoding="utf-8") as f:
+        return next(csv.reader(f), None) == FIELDNAMES
+
+
 def state_file(name):
     """Resume point for an unfinished slice: next cursor, rows done, valid byte length of the part file."""
     return SLICE_DIR / f"{name}.state.json"
@@ -213,6 +223,22 @@ def next_cursor(links):
     return cursor[0]
 
 
+def norm_doi(x):
+    """Lowercase and drop resolver prefixes so DOIs from different sources join."""
+    x = (x or "").strip().lower()
+    for p in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:"):
+        if x.startswith(p):
+            return x[len(p):]
+    return x
+
+
+def relations(a, kind):
+    """`;`-joined targets of one relationType, or None. Other relation types are ignored."""
+    ids = [norm_doi(r.get("relatedIdentifier")) for r in a.get("relatedIdentifiers") or []
+           if r.get("relationType") == kind]
+    return ";".join(i for i in ids if i) or None
+
+
 def parse_row(d):
     """Map one DOI record to a CSV row; missing fields become None."""
     a = d.get("attributes") or {}
@@ -221,12 +247,17 @@ def parse_row(d):
         publisher = publisher.get("name")
     client = ((d.get("relationships") or {}).get("client") or {}).get("data") or {}
     return {
-        "doi": a.get("doi"),
+        "doi": norm_doi(a.get("doi")) or None,
         "url": a.get("url"),
         "title": (a.get("titles") or [{}])[0].get("title"),
         "year": a.get("publicationYear"),
         "publisher": publisher,
         "client_id": client.get("id"),
+        "version": a.get("version"),
+        "registered": a.get("registered"),
+        "is_version_of": relations(a, "IsVersionOf"),
+        "is_previous_version_of": relations(a, "IsPreviousVersionOf"),
+        "is_new_version_of": relations(a, "IsNewVersionOf"),
     }
 
 
@@ -238,6 +269,9 @@ def fetch_slice(sl, total_expected):
     s = requests.Session()
     pages = 0
     state = load_state(name)
+    if state and part_file(name).exists() and not part_matches(name):
+        logger.info(f"Slice {name}: part file has an old header, starting the slice fresh")
+        state = None
     if state and part_file(name).exists():
         cursor, rows_done = state["cursor"], state["rows"]
         # Drop anything appended after the last saved state (crash between append and state save)
