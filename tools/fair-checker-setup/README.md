@@ -18,7 +18,7 @@ The start script:
 3. runs `docker compose up -d --build` (first build ≈ 5 min);
 4. waits until the API answers and prints the URLs.
 
-Stop: `docker compose down`. MongoDB data is kept in the `mongo-data` volume (`docker compose down -v` deletes it).
+Stop: `docker compose down`. MongoDB data is kept in the `fair-checker-mongo-data` volume (`docker compose down -v` deletes it). To start all four tools together, see [`../README.md`](../README.md).
 
 **BioPortal API key (required):** get a free key at https://bioportal.bioontology.org/accounts/new (Account settings → API key), put it in `.env` as `BIOPORTAL_APIKEY=...` (no quotes), then `docker compose up -d` (`restart` does not re-read `.env`). **Without it, F2B, I2 and R13 always score 2**: a term only counts as unknown when OLS, LOV *and* BioPortal all answer "no", and without a key BioPortal answers 401, which FAIR-Checker treats as "unreachable", never "no". The same happens to any term whenever one of the three registries is down.
 

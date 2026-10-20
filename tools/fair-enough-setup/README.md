@@ -18,7 +18,7 @@ The start script:
 3. runs `docker compose up -d --build` (first build ≈ 5 min);
 4. waits until the API serves the `raise-local-data` collection and prints the URLs.
 
-Stop: `docker compose down`. MongoDB data is kept in the `mongo-data` volume (`docker compose down -v` deletes it).
+Stop: `docker compose down`. MongoDB data is kept in the `fair-enough-mongo-data` volume (`docker compose down -v` deletes it). To start all four tools together, see [`../README.md`](../README.md).
 
 ## Versions
 
@@ -42,7 +42,7 @@ tools/
     ├── Dockerfile.tests      tests service, dependencies as of 2023-06-30
     ├── prestart.sh           backend startup: upstream init + seed_collection.py
     ├── seed_collection.py    creates the raise-local-data collection
-    ├── .env.example          SECRET_KEY, optional search API keys; .env is git-ignored
+    ├── .env.example          SECRET_KEY; .env is git-ignored
     ├── test-fair-enough.ps1  run one DOI/URL, save JSON to results/
     └── results/
 ```
@@ -88,7 +88,7 @@ F-UJI: 88.46 %, FAIR-Checker: 70.83 %, FAIR EVA: 68.33 % for the same DOI.
 | Item | Effect |
 |---|---|
 | **i2-fair-vocabularies-known always errors** | The test downloads `https://lov.linkeddata.es/dataset/lov/api/v2/vocabulary/list`, which returns **404 (HTML)** as of 2026-10-20 (the whole LOV website and REST API return 404, only its SPARQL endpoint answers). The test does not handle it, the service returns HTTP 500, and FAIR Enough records `Error: Expecting value...` = **0 for every dataset**. Re-check before batch runs |
-| **f4-searchable passes for every DataCite DOI** | The test first looks the DOI up in the DataCite API and passes as soon as it is found; it never gets to the Google/Bing search. All Zenodo DOIs are in DataCite → f4 = 1 for the whole corpus. Google/Bing keys only matter for resources that are not DataCite DOIs |
+| **f4-searchable passes for every DataCite DOI** | The test first looks the DOI up in the DataCite API and passes as soon as it is found; it never gets to the Google/Bing search. All Zenodo DOIs are in DataCite → f4 = 1 for the whole corpus. For other resources the test falls back to Google/Bing search, which needs API keys; we pass none (the [Bing Search API was retired on 2025-08-11](https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement)), so those always fail f4 |
 | **Errors count as 0** | A test that fails to run is stored as the string `"Error: ..."` and counts as 0; `test-fair-enough.ps1` lists them separately |
 | **Binary tests** | Each test is 0/1, and a test that succeeds several times still scores 1 (extra successes are a "bonus" that is not counted) |
 | **No R1.1, R1.2, R1.3 tests** | The licence tests are tagged R1 |

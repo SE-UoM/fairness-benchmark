@@ -17,7 +17,7 @@ The start script:
 2. runs `docker compose up -d --build` (first build ≈ 1–2 min);
 3. waits until the API answers and prints the URLs.
 
-Stop: `docker compose down`.
+Stop: `docker compose down`. To start all four tools together, see [`../README.md`](../README.md).
 
 ## Pinned versions
 
