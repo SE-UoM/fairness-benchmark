@@ -1,0 +1,28 @@
+name: raise-fuji
+
+services:
+  fuji:
+    build:
+      context: ..
+      dockerfile: fuji-setup/Dockerfile
+    image: raise/fuji:4.0.1
+    container_name: raise-fuji
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # tika-python: use the Tika container instead of starting its own Java server
+      TIKA_SERVER_ENDPOINT: http://tika:9998
+      TIKA_CLIENT_ONLY: "True"
+    volumes:
+      - ./config/server.ini:/usr/src/app/fuji_server/config/server.ini:ro
+      - ./config/users.py:/usr/src/app/fuji_server/config/users.py:ro
+      - ./logs:/usr/src/app/fuji_server/logs
+    ports:
+      - "127.0.0.1:1071:1071"   # only reachable from this PC
+    depends_on:
+      - tika
+
+  tika:
+    image: apache/tika:3.1.0.0
+    container_name: raise-fuji-tika
+    restart: unless-stopped
