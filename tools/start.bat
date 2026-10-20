@@ -21,7 +21,9 @@ for %%t in (fuji-setup fair-eva-setup fair-checker-setup fair-enough-setup) do (
 rem --- 2. Stop per-tool stacks ---------------------------------------------------
 echo.
 for %%p in (raise-fuji raise-fair-eva raise-fair-checker raise-fair-enough) do (
-    for /f %%c in ('docker ps -aq --filter "label=com.docker.compose.project=%%p"') do (
+    set "FOUND="
+    for /f %%c in ('docker ps -aq --filter "label=com.docker.compose.project=%%p"') do set "FOUND=1"
+    if defined FOUND (
         echo [docker] Stopping per-tool stack %%p
         docker compose -p %%p down >nul 2>&1
     )
