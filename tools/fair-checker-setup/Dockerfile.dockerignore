@@ -1,0 +1,9 @@
+# Build context is the whole tools/ folder; send only what this Dockerfile uses.
+*
+# .git is kept: app.py reads its version with git.Repo(".")
+!fair-checker/
+!fair-checker-setup/constraints.txt
+!fair-checker-setup/run_web.py
+# Not used by the app (189 MB, 10,965 files)
+fair-checker/experiments/
+fair-checker/notebooks/

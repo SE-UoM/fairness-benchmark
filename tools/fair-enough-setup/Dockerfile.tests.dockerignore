@@ -1,0 +1,4 @@
+# Build context is the whole tools/ folder; send only what this Dockerfile uses.
+*
+!fair-enough-metrics/
+fair-enough-metrics/.git/

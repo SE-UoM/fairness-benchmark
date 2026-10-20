@@ -1,0 +1,6 @@
+# Build context is the whole tools/ folder; send only what this Dockerfile uses.
+*
+!fair-eva/
+!fair-eva-plugin-oai-pmh/
+fair-eva/.git/
+fair-eva-plugin-oai-pmh/.git/

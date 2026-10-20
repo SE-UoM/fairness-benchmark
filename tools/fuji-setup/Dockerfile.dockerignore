@@ -1,0 +1,5 @@
+# Build context is the whole tools/ folder; send only what this Dockerfile uses.
+*
+!fuji/README.md
+!fuji/pyproject.toml
+!fuji/fuji_server/
