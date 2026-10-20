@@ -12,7 +12,7 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: ${SECRET_KEY:?set SECRET_KEY in .env}
       MONGO_INITDB_DATABASE: evaluations
     volumes:
-      - mongo-data:/data/db
+      - fair-enough-mongo-data:/data/db
 
   backend:
     # Upstream's own Dockerfile and poetry.lock, unchanged.
@@ -36,19 +36,17 @@ services:
       - "127.0.0.1:8100:80"     # FAIR Enough API; only reachable from this PC
 
   tests:
+    # f4-searchable needs no key for DOIs registered in DataCite (it passes on the
+    # DataCite lookup). Its Google/Bing fallback for other resources is left without
+    # keys: the Bing Search API was retired in Aug 2025.
     build:
       context: ..
       dockerfile: fair-enough-setup/Dockerfile.tests
     image: raise/fair-enough-metrics:dad29ef
     container_name: raise-fair-enough-tests
     restart: unless-stopped
-    environment:
-      # Optional, for f4-searchable only. A DOI found in the DataCite API passes without them;
-      # other resources are searched in Google/Bing, which needs a key.
-      APIKEY_GOOGLE_SEARCH: ${APIKEY_GOOGLE_SEARCH:-}
-      APIKEY_BING_SEARCH: ${APIKEY_BING_SEARCH:-}
     ports:
       - "127.0.0.1:8101:8000"   # tests API, for calling single tests directly
 
 volumes:
-  mongo-data:
+  fair-enough-mongo-data:
