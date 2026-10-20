@@ -1,25 +1,34 @@
 """
 Collapse multiple versions of the same dataset to the latest one.
 Input: data/datasets_metadata.csv (never modified). Output: data/datasets_latest.csv
+Input and output may be .csv or .parquet (picked by extension):
+    python scripts/02_dedupe_versions.py [INPUT] [OUTPUT]
 
 Versions are grouped by union-find over version edges: IsVersionOf (-> concept DOI),
 IsPreviousVersionOf / IsNewVersionOf, and DOI patterns for Figshare (`10.6084/...vN`) and
 Mendeley (`10.17632/<id>.<N>`). Rows with no edges are their own group. The 76M rows stay in
 DuckDB; only the edge list (a few million) comes into Python.
 
-Per group the kept row is: a concrete version over a concept DOI, then not superseded, then
+Output rows are unordered. Per group the kept row is: a concrete version over a concept DOI, then not superseded, then
 highest version number, then latest `registered`, then smallest doi. group_id is the concept
 DOI if the group has one, else its smallest member.
 """
 
 import logging
+import os
 import sys
+import tempfile
+from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-INPUT = "data/datasets_metadata.csv"
-OUTPUT = "data/datasets_latest.csv"
+# Anchored to this script so it runs from any cwd; paths given as arguments stay relative to the cwd
+DATA_DIR = Path(__file__).resolve().parent / "data"
+INPUT = (DATA_DIR / "datasets_metadata.csv").as_posix()
+OUTPUT = (DATA_DIR / "datasets_latest.csv").as_posix()
+# ponytail: fixed cap that fits a 32 GB machine with other apps open; raise it on a bigger box for speed
+MEMORY_LIMIT = os.environ.get("DEDUPE_MEMORY_LIMIT", "8GB")
 FIELDNAMES = ["doi", "url", "title", "year", "publisher", "client_id",
               "version", "registered", "is_version_of", "is_previous_version_of", "is_new_version_of"]
 # Stripped DOI-pattern key, NULL for other prefixes
@@ -39,9 +48,25 @@ def targets(col):
 
 
 def dedupe(input_path, output_path):
-    con = duckdb.connect()
-    con.execute(f"CREATE TABLE rows AS SELECT * FROM read_csv('{input_path}', header=true, all_varchar=true)")
+    # ~70M rows don't fit in RAM: run on a temp database file next to the output, so DuckDB
+    # spills to disk under MEMORY_LIMIT instead of failing an allocation. Deleted afterwards.
+    with tempfile.TemporaryDirectory(dir=Path(output_path).resolve().parent, prefix="dedupe_") as tmp:
+        con = duckdb.connect(f"{tmp}/work.duckdb")
+        try:
+            return _dedupe(con, input_path, output_path)
+        finally:
+            con.close()  # Windows can't delete the directory while the file is open
+
+
+def _dedupe(con, input_path, output_path):
+    con.execute(f"SET memory_limit = '{MEMORY_LIMIT}'")
+    con.execute("SET preserve_insertion_order = false")  # output is ORDER BY doi anyway; saves memory
+    con.execute("SET enable_progress_bar = false")  # its percentages are misleading here; the stage logs below aren't
+    reader = (f"read_parquet('{input_path}')" if input_path.endswith(".parquet")
+              else f"read_csv('{input_path}', header=true, all_varchar=true)")
+    con.execute(f"CREATE TABLE rows AS SELECT * FROM {reader}")
     n_rows = con.execute("SELECT count(*) FROM rows").fetchone()[0]
+    logger.info(f"Loaded {n_rows:,} rows from {input_path}")
 
     # Concept nodes: IsVersionOf targets and stripped pattern keys
     con.execute(f"""CREATE TABLE concepts AS
@@ -52,6 +77,7 @@ def dedupe(input_path, output_path):
         UNION ALL {targets('is_new_version_of')}
         UNION ALL SELECT doi, {PATTERN_KEY} FROM rows WHERE {PATTERN_KEY} IS NOT NULL""").fetchall()
     concepts = {d for (d,) in con.execute("SELECT doi FROM concepts").fetchall()}
+    logger.info(f"Grouping {len(edges):,} version edges ({len(concepts):,} concept DOIs)")
 
     # Union-find (path halving) over edge nodes only
     parent = {}
@@ -75,8 +101,11 @@ def dedupe(input_path, output_path):
     groups = pd.DataFrame({"doi": list(parent), "group_id": [rep.get(find(x), find(x)) for x in parent]})
     con.register("groups", groups)
     del parent, edges
+    logger.info(f"{len(groups):,} DOIs are in version groups; ranking versions")
 
-    con.execute(f"""CREATE TABLE ranked AS
+    # Rank on narrow keys only (rowid + sort columns); the wide rows (titles, urls) are joined
+    # back for the winners. Sorting 70M full rows was what made this step crawl and spill ~20 GB.
+    con.execute(f"""CREATE TABLE winners AS
         WITH superseded AS (
             -- points to a newer version present in the data (pointers to concepts don't count:
             -- Figshare versions say IsPreviousVersionOf their concept DOI)
@@ -84,22 +113,27 @@ def dedupe(input_path, output_path):
                 JOIN rows r ON r.doi = p.t WHERE p.t NOT IN (SELECT doi FROM concepts)
             UNION SELECT n.t FROM ({targets('is_new_version_of')}) n
         ), scored AS (
-            SELECT r.*, coalesce(g.group_id, r.doi) AS group_id,
+            SELECT r.rowid AS rid, r.doi, r.registered, coalesce(g.group_id, r.doi) AS group_id,
                    r.doi IN (SELECT doi FROM concepts) AS is_concept,
                    r.doi IN (SELECT doi FROM superseded) AS is_superseded,
                    list_transform(coalesce(nullif(regexp_extract_all(r.version, '\\d+'), []),
                                            regexp_extract_all({PATTERN_NUM}, '\\d+')),
                                   x -> coalesce(try_cast(x AS HUGEINT), 0)) AS ver
             FROM rows r LEFT JOIN groups g ON g.doi = r.doi
+        ), ranked AS (
+            SELECT rid, group_id, count(*) OVER w AS n_versions,
+                   row_number() OVER (w ORDER BY is_concept, is_superseded, ver DESC,
+                                      registered DESC NULLS LAST, doi) AS rn
+            FROM scored WINDOW w AS (PARTITION BY group_id)
         )
-        SELECT *, count(*) OVER w AS n_versions,
-               row_number() OVER (w ORDER BY is_concept, is_superseded, ver DESC,
-                                  registered DESC NULLS LAST, doi) AS rn
-        FROM scored WINDOW w AS (PARTITION BY group_id)""")
-    cols = ", ".join(FIELDNAMES + ["group_id", "n_versions"])
-    con.execute(f"COPY (SELECT {cols} FROM ranked WHERE rn = 1 ORDER BY doi) TO '{output_path}' (HEADER)")
-    n_out = con.execute("SELECT count(*) FROM ranked WHERE rn = 1").fetchone()[0]
-    logger.info(f"Input rows: {n_rows}, groups: {n_out}, rows dropped: {n_rows - n_out} -> {output_path}")
+        SELECT rid, group_id, n_versions FROM ranked WHERE rn = 1""")
+    n_out = con.execute("SELECT count(*) FROM winners").fetchone()[0]
+    logger.info(f"Writing {n_out:,} latest versions to {output_path}")
+    cols = ", ".join([f"r.{c}" for c in FIELDNAMES] + ["w.group_id", "w.n_versions"])
+    # ponytail: unordered output (a final ORDER BY doi re-sorted all wide rows); sort in queries if needed
+    con.execute(f"COPY (SELECT {cols} FROM winners w JOIN rows r ON r.rowid = w.rid) TO '{output_path}' "
+                + ("(FORMAT parquet, COMPRESSION zstd)" if output_path.endswith(".parquet") else "(HEADER)"))
+    logger.info(f"Input rows: {n_rows:,}, groups: {n_out:,}, rows dropped: {n_rows - n_out:,} -> {output_path}")
     return n_rows, n_out
 
 
