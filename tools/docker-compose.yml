@@ -1,0 +1,14 @@
+# All four FAIR assessment tools of the RAISE benchmarker in one project.
+# Each tool keeps its own compose file, Dockerfile and .env in <tool>-setup/;
+# this file only includes them. Start with start.bat / start.sh (they clone
+# the sources and create the .env files first), stop with `docker compose down`.
+#
+# Use either this file or the per-tool start scripts, not both at the same time:
+# the containers have fixed names. tools/start.bat stops per-tool stacks first.
+name: raise-fair-tools
+
+include:
+  - path: fuji-setup/docker-compose.yml           # F-UJI         127.0.0.1:1071
+  - path: fair-eva-setup/docker-compose.yml       # FAIR EVA      127.0.0.1:9090
+  - path: fair-checker-setup/docker-compose.yml   # FAIR-Checker  127.0.0.1:5000
+  - path: fair-enough-setup/docker-compose.yml    # FAIR Enough   127.0.0.1:8100 (tests 8101)
