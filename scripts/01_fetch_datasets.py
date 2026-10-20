@@ -289,7 +289,8 @@ def fetch_slice(sl, total_expected):
             params = {**BASE, "query": query, "page[size]": size, "page[cursor]": cursor}
             # A page the API can't render (persistent 5xx, e.g. one record with a huge
             # relatedIdentifiers list) is retried smaller from the same cursor; the cursor holds
-            # the sort position, not the page size. Back to full size after any good page.
+            # the sort position, not the page size. Heavy records cluster, so the slice keeps
+            # the smaller size from then on; other slices are unaffected.
             try:
                 r = get(s, params, f"Slice {name}", tries=9 if size == 1 else 4)
             except requests.exceptions.RequestException as e:
@@ -300,7 +301,6 @@ def fetch_slice(sl, total_expected):
                 size //= 2
                 logger.warning(f"Slice {name}: page keeps failing, retrying at page[size]={size}")
                 continue
-            size = PAGE_SIZE
             pages += 1
             data = r.get("data") or []
             cursor = next_cursor(r.get("links"))
