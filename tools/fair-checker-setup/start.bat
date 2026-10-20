@@ -43,7 +43,7 @@ if not exist "constraints.txt" type nul > constraints.txt
 set "KEY="
 for /f "tokens=1,* delims==" %%a in ('findstr /b "BIOPORTAL_APIKEY=" .env') do set "KEY=%%b"
 if "!KEY!"=="" (
-    echo [warning] BIOPORTAL_APIKEY is empty in .env: F2B, I2 and R13 will always score 2 (invalid results).
+    echo [warning] BIOPORTAL_APIKEY is empty in .env: F2B, I2 and R13 will always score 2, results are invalid.
     echo           Get a free key at https://bioportal.bioontology.org/accounts/new and add it to .env
 )
 
