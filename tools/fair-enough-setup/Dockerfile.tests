@@ -1,0 +1,28 @@
+# FAIR Enough metrics tests service (22 FAIR tests) for the RAISE FAIR benchmarker.
+# Build context is the parent "tools" folder (see docker-compose.yml), which holds
+#   tools/fair-enough-metrics/   upstream clone (cloned by start.bat / start.sh)
+#
+# Upstream pins none of its dependencies (fair-test, rdflib, pyshacl, ... are open-ended),
+# so a build today gets 2026 versions and fails: pydantic 2 removed BaseSettings, which
+# fair-test 0.1.4 imports, and current hatchling refuses to build the package.
+# We resolve every dependency as it was on 2023-06-30 (uv --exclude-newer): the last day
+# before pydantic 2.0, i.e. the newest environment fair-test 0.1.4 was written for.
+# Python 3.9 as in upstream's base image (tiangolo/uvicorn-gunicorn-fastapi:python3.9).
+FROM python:3.9-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN pip install --no-cache-dir uv
+
+WORKDIR /app
+COPY fair-enough-metrics/ /app/
+
+# Same dependencies as upstream's pyproject.toml (fair-test, PyYAML, PyShEx, pyshacl),
+# plus uvicorn (upstream's base image provides it) and setuptools (pyshacl imports
+# pkg_resources). The package itself is not installed: the app runs as main:app.
+RUN uv pip install --system --no-cache --exclude-newer 2023-06-30T00:00:00Z \
+        "fair-test==0.1.4" PyYAML PyShEx pyshacl "uvicorn[standard]" setuptools
+
+EXPOSE 8000
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

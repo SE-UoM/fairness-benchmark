@@ -1,0 +1,54 @@
+name: raise-fair-enough
+
+services:
+  mongodb:
+    # Upstream uses "mongo" (latest, 8.x). The backend's locked pymongo 3.12 / motor 2.5
+    # support MongoDB up to 5.0.
+    image: mongo:5.0
+    container_name: raise-fair-enough-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${SECRET_KEY:?set SECRET_KEY in .env}
+      MONGO_INITDB_DATABASE: evaluations
+    volumes:
+      - mongo-data:/data/db
+
+  backend:
+    # Upstream's own Dockerfile and poetry.lock, unchanged.
+    build:
+      context: ../fair-enough/backend
+      dockerfile: Dockerfile
+    image: raise/fair-enough-backend:0f16714
+    container_name: raise-fair-enough
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+      - tests
+    environment:
+      MONGODB_URL: mongodb://root:${SECRET_KEY}@mongodb:27017/
+      SECRET_KEY: ${SECRET_KEY}
+      TESTS_API_URL: http://tests:8000
+    volumes:
+      - ./prestart.sh:/app/prestart.sh:ro
+      - ./seed_collection.py:/app/seed_collection.py:ro
+    ports:
+      - "127.0.0.1:8100:80"     # FAIR Enough API; only reachable from this PC
+
+  tests:
+    build:
+      context: ..
+      dockerfile: fair-enough-setup/Dockerfile.tests
+    image: raise/fair-enough-metrics:dad29ef
+    container_name: raise-fair-enough-tests
+    restart: unless-stopped
+    environment:
+      # Optional, for f4-searchable only. A DOI found in the DataCite API passes without them;
+      # other resources are searched in Google/Bing, which needs a key.
+      APIKEY_GOOGLE_SEARCH: ${APIKEY_GOOGLE_SEARCH:-}
+      APIKEY_BING_SEARCH: ${APIKEY_BING_SEARCH:-}
+    ports:
+      - "127.0.0.1:8101:8000"   # tests API, for calling single tests directly
+
+volumes:
+  mongo-data:
