@@ -23,14 +23,11 @@ rem --- 2. .env ---------------------------------------------------------------
 if not exist ".env" (
     for /f "delims=" %%p in ('powershell -NoProfile -Command "-join ((48..57)+(65..90)+(97..122) | Get-Random -Count 32 | ForEach-Object {[char]$_})"') do set "PW=%%p"
     > .env echo SECRET_KEY=!PW!
-    >> .env echo APIKEY_GOOGLE_SEARCH=
-    >> .env echo APIKEY_BING_SEARCH=
     echo [env] Created .env with a random SECRET_KEY
 )
-set "G=" & set "B="
-for /f "tokens=1,* delims==" %%a in ('findstr /b "APIKEY_GOOGLE_SEARCH=" .env') do set "G=%%b"
-for /f "tokens=1,* delims==" %%a in ('findstr /b "APIKEY_BING_SEARCH=" .env') do set "B=%%b"
-if "!G!!B!"=="" echo [info] No Google/Bing search key in .env: f4-searchable can only pass for DOIs registered in DataCite.
+
+rem --prepare: only clone sources and create .env (used by tools\start.bat)
+if /i "%~1"=="--prepare" (echo [prepare] %~dp0 ready & exit /b 0)
 
 rem --- 3. Containers -----------------------------------------------------------
 echo [docker] Building and starting (first build takes a few minutes)

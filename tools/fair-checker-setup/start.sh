@@ -45,6 +45,9 @@ if [ -z "$key" ]; then
     echo "          Get a free key at https://bioportal.bioontology.org/accounts/new and add it to .env"
 fi
 
+# --prepare: only clone sources and create .env (used by tools/start.sh)
+if [ "${1:-}" = "--prepare" ]; then echo "[prepare] $(pwd) ready"; exit 0; fi
+
 # --- 3. Containers -----------------------------------------------------------
 echo "[docker] Building and starting (first build takes about 5 minutes)"
 docker compose up -d --build

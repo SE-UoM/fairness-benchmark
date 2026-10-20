@@ -35,6 +35,9 @@ ensure_repo() {  # dir url sha
 ensure_repo ../fair-eva "$CORE_REPO" "$CORE_SHA"
 ensure_repo ../fair-eva-plugin-oai-pmh "$PLUGIN_REPO" "$PLUGIN_SHA"
 
+# --prepare: only clone sources and create .env (used by tools/start.sh)
+if [ "${1:-}" = "--prepare" ]; then echo "[prepare] $(pwd) ready"; exit 0; fi
+
 # --- 2. Container ------------------------------------------------------------
 echo "[docker] Building and starting (first build takes 1-2 minutes)"
 docker compose up -d --build

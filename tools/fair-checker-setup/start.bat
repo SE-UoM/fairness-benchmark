@@ -47,6 +47,9 @@ if "!KEY!"=="" (
     echo           Get a free key at https://bioportal.bioontology.org/accounts/new and add it to .env
 )
 
+rem --prepare: only clone sources and create .env (used by tools\start.bat)
+if /i "%~1"=="--prepare" (echo [prepare] %~dp0 ready & exit /b 0)
+
 rem --- 3. Containers -----------------------------------------------------------
 echo [docker] Building and starting (first build takes about 5 minutes)
 docker compose up -d --build || (echo [error] docker compose failed & exit /b 1)

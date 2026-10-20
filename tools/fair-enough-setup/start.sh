@@ -39,12 +39,12 @@ ensure_repo ../fair-enough-metrics "$TESTS_REPO" "$TESTS_SHA"
 # --- 2. .env ---------------------------------------------------------------
 if [ ! -f .env ]; then
     pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
-    printf 'SECRET_KEY=%s\nAPIKEY_GOOGLE_SEARCH=\nAPIKEY_BING_SEARCH=\n' "$pw" > .env
+    printf 'SECRET_KEY=%s\n' "$pw" > .env
     echo "[env] Created .env with a random SECRET_KEY"
 fi
-if [ -z "$(grep -E '^APIKEY_(GOOGLE|BING)_SEARCH=.+' .env || true)" ]; then
-    echo "[info] No Google/Bing search key in .env: f4-searchable can only pass for DOIs registered in DataCite."
-fi
+
+# --prepare: only clone sources and create .env (used by tools/start.sh)
+if [ "${1:-}" = "--prepare" ]; then echo "[prepare] $(pwd) ready"; exit 0; fi
 
 # --- 3. Containers -----------------------------------------------------------
 echo "[docker] Building and starting (first build takes a few minutes)"

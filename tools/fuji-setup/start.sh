@@ -34,6 +34,9 @@ if [ ! -f .env ]; then
     echo "[env] Created .env with a random password"
 fi
 
+# --prepare: only clone sources and create .env (used by tools/start.sh)
+if [ "${1:-}" = "--prepare" ]; then echo "[prepare] $(pwd) ready"; exit 0; fi
+
 # --- 3. Containers -----------------------------------------------------------
 echo "[docker] Building and starting (first build takes about 5 minutes)"
 docker compose up -d --build

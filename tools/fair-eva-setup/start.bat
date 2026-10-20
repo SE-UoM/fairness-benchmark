@@ -18,6 +18,9 @@ rem --- 1. Sources ------------------------------------------------------------
 call :ensure_repo "..\fair-eva" "%CORE_REPO%" "%CORE_SHA%" || exit /b 1
 call :ensure_repo "..\fair-eva-plugin-oai-pmh" "%PLUGIN_REPO%" "%PLUGIN_SHA%" || exit /b 1
 
+rem --prepare: only clone sources and create .env (used by tools\start.bat)
+if /i "%~1"=="--prepare" (echo [prepare] %~dp0 ready & exit /b 0)
+
 rem --- 2. Container ------------------------------------------------------------
 echo [docker] Building and starting (first build takes 1-2 minutes)
 docker compose up -d --build || (echo [error] docker compose failed & exit /b 1)

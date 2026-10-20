@@ -35,6 +35,9 @@ if not exist ".env" (
     echo [env] Created .env with a random password
 )
 
+rem --prepare: only clone sources and create .env (used by tools\start.bat)
+if /i "%~1"=="--prepare" (echo [prepare] %~dp0 ready & exit /b 0)
+
 rem --- 3. Containers -----------------------------------------------------------
 echo [docker] Building and starting (first build takes about 5 minutes)
 docker compose up -d --build || (echo [error] docker compose failed & exit /b 1)
