@@ -64,7 +64,7 @@ def pace():
         next_slot = slot + INTERVAL
     time.sleep(slot - now)
 
-DATA_DIR = Path("data")
+DATA_DIR = Path(__file__).resolve().parent / "data"  # anchored to this script so it runs from any cwd
 SLICE_DIR = DATA_DIR / "slices"
 PLAN = SLICE_DIR / "plan.json"
 OUTPUT = DATA_DIR / "datasets_metadata.csv"
