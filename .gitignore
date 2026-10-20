@@ -8,3 +8,8 @@ __pycache__/
 # Secrets
 .env
 scripts/data/slices/*.csv
+
+# Merge outputs and temp files (large, regenerable)
+*.tmp
+*.parquet
+data/my_merge.csv
