@@ -17,3 +17,5 @@ data/my_merge.csv
 # Third-party tool sources (cloned by tools/*-setup/start scripts)
 tools/fuji/
 
+tools/fair-eva/
+tools/fair-eva-plugin-oai-pmh/

@@ -74,3 +74,34 @@ Request sent: `metric_version=metrics_v0.8`, `use_datacite=true`, `use_headless=
 - **FsF-I2-01M scores 0 on Zenodo records.** F-UJI excludes schema.org as a "default" namespace, and the DataCite schema is not in its vocabulary registry. Expect I2 to be constant across a Zenodo-only corpus.
 - `.gitattributes` keeps `start.sh` with LF and `start.bat` with CRLF line endings; otherwise the scripts break.
 - Tested: `10.5281/zenodo.8435696` → FAIR 88.46 % (F 85.71, A 100, I 66.67, R 100) in ~9–11 s, same result after a fresh clone.
+
+## Sources
+
+Code links point to tag [`v4.0.1`](https://github.com/pangaea-data-publisher/fuji/tree/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a) (commit `7bc6552`).
+
+**Publications and specifications**
+
+- Devaraju, A., Huber, R. (2021). *An automated solution for measuring the progress toward FAIR research data.* Patterns 2(11), 100370. https://doi.org/10.1016/j.patter.2021.100370
+- Huber, R. (2025). *FAIRsFAIR Data Object Assessment Metrics* v0.8. Zenodo. https://doi.org/10.5281/zenodo.15045911. The metric set we use (`metrics_v0.8`).
+
+**Differences from the upstream Docker image**
+
+| Claim | Source |
+|---|---|
+| Java installed and removed in the same step | [`Dockerfile` L13](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/Dockerfile#L13) (install) and [L15](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/Dockerfile#L15) (`apt-get remove --purge -y default-jre-headless`) |
+| F-UJI uses Tika for data files | [`fuji_server/harvester/data_harvester.py` L14](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/harvester/data_harvester.py#L14), `tika~=3.1.0` in [`pyproject.toml` L40](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/pyproject.toml#L40) |
+| Chromium needed for `use_headless` | [`fuji_server/helper/browser_manager.py` L24](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/helper/browser_manager.py#L24) |
+| Default login `marvel:wonderwoman` | [`fuji_server/config/users.py` L6](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/config/users.py#L6) |
+| `server.ini` says v0.5, code defaults to v0.8 | [`fuji_server/config/server.ini` L5](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/config/server.ini#L5), [`fuji_server/controllers/fair_check.py` L200](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/controllers/fair_check.py#L200) |
+| Tika server image | [`apache/tika:3.1.0.0`](https://hub.docker.com/r/apache/tika) |
+
+**Notes**
+
+| Claim | Source |
+|---|---|
+| `use_headless` defaults to false in the API | [`fuji_server/controllers/fair_object_controller.py` L50](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/controllers/fair_object_controller.py#L50) |
+| Vocabulary index loads on first use, not at startup | [`fuji_server/helper/preprocessor.py` L424](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/helper/preprocessor.py#L424) and [L480](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/helper/preprocessor.py#L480); index size measured by us inside the container (2026-10-20): 9,575 namespaces |
+| I2 excludes default namespaces such as schema.org | [`fuji_server/evaluators/fair_evaluator_semantic_vocabulary.py` L163–176](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/evaluators/fair_evaluator_semantic_vocabulary.py#L163-L176); DataCite schema not in the index, measured by us (2026-10-20) |
+| Rate limit in `server.ini` is not enforced | [`fuji_server/__main__.py` L52](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/__main__.py#L52) (Limiter commented out) |
+| Hard-coded maximum scores for two rd-alliance.org URLs | [`fuji_server/controllers/fair_check.py` L660](https://github.com/pangaea-data-publisher/fuji/blob/7bc65525efdca9aaaaef3bc9f96dd27a5101bb0a/fuji_server/controllers/fair_check.py#L660) |
+| `Invoke-WebRequest` → HTTP 400, `curl.exe` → 200 with the same body | Measured by us (2026-10-20), Windows PowerShell 5.1 |
