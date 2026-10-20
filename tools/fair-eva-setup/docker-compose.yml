@@ -1,0 +1,12 @@
+name: raise-fair-eva
+
+services:
+  fair-eva:
+    build:
+      context: ..
+      dockerfile: fair-eva-setup/Dockerfile
+    image: raise/fair-eva:dfdacbc
+    container_name: raise-fair-eva
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"   # only reachable from this PC (the API has no login)
