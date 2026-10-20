@@ -107,16 +107,16 @@ def created_query(start, end):
     return f"created:[{start} TO {end}}}"
 
 
-def get(session, params, label):
+def get(session, params, label, tries=9):
     """Paced GET with incremental backoff; returns the parsed JSON."""
-    for attempt in range(9):  # backoff 2s..256s, ~8.5 min total: enough to wait out a 429 window
+    for attempt in range(tries):  # 9 tries = backoff 2s..256s, ~8.5 min total: enough to wait out a 429 window
         pace()
         try:
             r = session.get(API, params=params, headers=HEADERS, timeout=60)
             r.raise_for_status()
             return r.json()
         except requests.exceptions.RequestException as e:
-            if attempt == 8:
+            if attempt == tries - 1:
                 raise
             resp = getattr(e, "response", None)
             wait = float((resp is not None and resp.headers.get("Retry-After")) or 2 ** (attempt + 1))
@@ -283,10 +283,22 @@ def fetch_slice(sl, total_expected):
         with open(part_file(name), "w", newline="", encoding="utf-8") as f:
             csv.DictWriter(f, fieldnames=FIELDNAMES).writeheader()
         logger.info(f"Fetching slice {name}...")
+    size = PAGE_SIZE
     try:
         while cursor and not stop.is_set():
-            params = {**BASE, "query": query, "page[size]": PAGE_SIZE, "page[cursor]": cursor}
-            r = get(s, params, f"Slice {name}")
+            params = {**BASE, "query": query, "page[size]": size, "page[cursor]": cursor}
+            # A page the API can't render (persistent 5xx, e.g. one record with a huge
+            # relatedIdentifiers list) is retried smaller from the same cursor; the cursor holds
+            # the sort position, not the page size. Back to full size after any good page.
+            try:
+                r = get(s, params, f"Slice {name}", tries=9 if size == 1 else 4)
+            except requests.exceptions.HTTPError as e:
+                if size == 1 or e.response is None or e.response.status_code < 500:
+                    raise
+                size //= 2
+                logger.warning(f"Slice {name}: page keeps failing, retrying at page[size]={size}")
+                continue
+            size = PAGE_SIZE
             pages += 1
             data = r.get("data") or []
             cursor = next_cursor(r.get("links"))
