@@ -1,0 +1,858 @@
+{
+  "10.5281/zenodo.8435696": {
+    "accessible": {
+      "rda_a1_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": [
+              "Metadata found for access: info:eu-repo/semantics/openAccess",
+              "Metadata found for access: Creative Commons Attribution 4.0 International",
+              "Metadata found for access: https://creativecommons.org/licenses/by/4.0/legalcode"
+            ],
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_02d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Metadata includes data access information: info:eu-repo/semantics/openAccess",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_02d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_02m": {
+        "color": "#F4D03F",
+        "msg": [
+          {
+            "message": "Searching metadata terms in http://doi.org/10.5281/zenodo.8435696 | \nRequest to repo code: 200 | \nFOUND: dc.None | \nFOUND: creator.None | \nFOUND: date.None | \nFOUND: identifier.None | \nFOUND: identifier.None | \nFOUND: publisher.None | \nFOUND: relation.None | \nFOUND: rights.None | \nFOUND: rights.None | \nFOUND: title.None | \nNOT FOUND: description.None | \nNOT FOUND: relation.None | \nNOT FOUND: rights.None | \nNOT FOUND: source.None | \nNOT FOUND: type.None | \nFound metadata terms (Human accesibility): 10/15",
+            "points": 66.66666666666667
+          }
+        ],
+        "name": "rda_a1_02m",
+        "points": 66.66666666666667,
+        "score": {
+          "earned": 66.66666666666667,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "indeterminate"
+      },
+      "rda_a1_03d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Data can be downloaded: https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1 ; https://zenodo.org/records/8435696/preview/PyHEP2023MatteoMarchegiani.zip?include_deleted=0 ; https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1 ; ",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_03d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_03m": {
+        "color": "#F4D03F",
+        "msg": [
+          {
+            "message": "Searching metadata terms in http://doi.org/10.5281/zenodo.8435696 | \nRequest to repo code: 200 | \nFOUND: dc.None | \nFOUND: creator.None | \nFOUND: date.None | \nFOUND: identifier.None | \nFOUND: identifier.None | \nFOUND: publisher.None | \nFOUND: relation.None | \nFOUND: rights.None | \nFOUND: rights.None | \nFOUND: title.None | \nNOT FOUND: description.None | \nNOT FOUND: relation.None | \nNOT FOUND: rights.None | \nNOT FOUND: source.None | \nNOT FOUND: type.None | \nFound metadata terms (Human accesibility): 10/15 \nMetadata found via Identifier",
+            "points": 66.66666666666667
+          }
+        ],
+        "name": "rda_a1_03m",
+        "points": 66.66666666666667,
+        "score": {
+          "earned": 66.66666666666667,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "indeterminate"
+      },
+      "rda_a1_04d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Data can be downloaded using HTTP-GET protocol",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_04d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_04m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found a standarised protocol to access the metadata record: https",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_04m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_05d": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "OAI-PMH does not support machine-actionable access to data",
+            "points": 0
+          }
+        ],
+        "name": "rda_a1_05d",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_a1_1_01d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Data can be downloaded using HTTP-GET FREE protocol",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_1_01d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_1_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found a free protocol to access the metadata record: https",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_1_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_a1_2_01d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "OAI-PMH is a open protocol without any Authorization or Authentication required",
+            "points": 100
+          }
+        ],
+        "name": "rda_a1_2_01d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "pass"
+      },
+      "rda_a2_01m": {
+        "color": "#F4D03F",
+        "msg": [
+          {
+            "message": "Preservation policy depends on the authority where this Digital Object is stored",
+            "points": 50
+          }
+        ],
+        "name": "rda_a2_01m",
+        "points": 50,
+        "score": {
+          "earned": 50,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "fail"
+      }
+    },
+    "findable": {
+      "rda_f1_01d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the data: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier is not persistent for the data: oai:zenodo.org:8435696",
+            "points": 0
+          },
+          {
+            "message": "Found persistent identifier for the data: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier is not persistent for the data: oai:zenodo.org:8435696",
+            "points": 0
+          }
+        ],
+        "name": "rda_f1_01d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_f1_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the metadata: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier is not persistent for the metadata: oai:zenodo.org:8435696",
+            "points": 0
+          },
+          {
+            "message": "Found persistent identifier for the metadata: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier is not persistent for the metadata: oai:zenodo.org:8435696",
+            "points": 0
+          }
+        ],
+        "name": "rda_f1_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_f1_02d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found a globally unique identifier for the data: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier found for the data is not globally unique: oai:zenodo.org:8435696",
+            "points": 0
+          },
+          {
+            "message": "Found a globally unique identifier for the data: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier found for the data is not globally unique: oai:zenodo.org:8435696",
+            "points": 0
+          }
+        ],
+        "name": "rda_f1_02d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_f1_02m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found a globally unique identifier for the metadata: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier found for the metadata is not globally unique: oai:zenodo.org:8435696",
+            "points": 0
+          },
+          {
+            "message": "Found a globally unique identifier for the metadata: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          },
+          {
+            "message": "Identifier found for the metadata is not globally unique: oai:zenodo.org:8435696",
+            "points": 0
+          }
+        ],
+        "name": "rda_f1_02m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_f2_01m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": [
+              "Not Found generic term: contributor, qualifier: author",
+              "Not Found generic term: date, qualifier: issued",
+              "Not Found generic term: identifier, qualifier: citation",
+              "Not Found generic term: identifier, qualifier: uri",
+              "Not Found generic term: language, qualifier: iso",
+              "Not Found generic term: relation, qualifier: csic"
+            ],
+            "points": 40.0
+          },
+          {
+            "message": [
+              "Not Found disciplinar term: contributor, qualifier: author",
+              "Not Found disciplinar term: date, qualifier: issued",
+              "Not Found disciplinar term: identifier, qualifier: citation",
+              "Not Found disciplinar term: identifier, qualifier: uri",
+              "Not Found disciplinar term: language, qualifier: iso",
+              "Not Found disciplinar term: relation, qualifier: csic"
+            ],
+            "points": 40.0
+          }
+        ],
+        "name": "rda_f2_01m",
+        "points": 40.0,
+        "score": {
+          "earned": 40.0,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "fail"
+      },
+      "rda_f3_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Metadata includes identifier/s for the data: https://doi.org/10.5281/zenodo.8435696",
+            "points": 100
+          }
+        ],
+        "name": "rda_f3_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_f4_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Your digital object is available via OAI-PMH harvesting protocol",
+            "points": 100
+          }
+        ],
+        "name": "rda_f4_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      }
+    },
+    "interoperable": {
+      "rda_i1_01d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Potential datasets files found: ['https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1', 'https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1']",
+            "points": 100
+          }
+        ],
+        "name": "rda_i1_01d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "pass"
+      },
+      "rda_i1_01m": {
+        "color": "#2ECC71",
+        "msg": [],
+        "name": "rda_i1_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "pass"
+      },
+      "rda_i1_02d": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "No machine-actionable metadata format found. If you are using OAI-PMH endpoint it should expose RDF schema",
+            "points": 0
+          }
+        ],
+        "name": "rda_i1_02d",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_i1_02m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "No machine-actionable metadata format found. If you are using OAI-PMH endpoint it should expose RDF schema",
+            "points": 0
+          }
+        ],
+        "name": "rda_i1_02m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_i2_01d": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "No controlled vocabularies found. Suggested: ORCID, Library of Congress, Geonames, etc.",
+            "points": 0
+          }
+        ],
+        "name": "rda_i2_01d",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "fail"
+      },
+      "rda_i2_01m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "No controlled vocabularies found. Suggested: ORCID, Library of Congress, Geonames, etc.",
+            "points": 0
+          }
+        ],
+        "name": "rda_i2_01m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_i3_01d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          },
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          }
+        ],
+        "name": "rda_i3_01d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "pass"
+      },
+      "rda_i3_01m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "Identifier is not persistent for the (meta)data: oai:zenodo.org:8435696",
+            "points": 0
+          }
+        ],
+        "name": "rda_i3_01m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_i3_02d": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          },
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          }
+        ],
+        "name": "rda_i3_02d",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "pass"
+      },
+      "rda_i3_02m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          },
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          }
+        ],
+        "name": "rda_i3_02m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "pass"
+      },
+      "rda_i3_03m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          },
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          }
+        ],
+        "name": "rda_i3_03m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "pass"
+      },
+      "rda_i3_04m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          },
+          {
+            "message": "Found persistent identifier for the (meta)data: https://doi.org/10.5281/zenodo.8435695",
+            "points": 100
+          }
+        ],
+        "name": "rda_i3_04m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "pass"
+      }
+    },
+    "reusable": {
+      "rda_r1_01m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "No access information can be found in the metadata for: [['rigths', 'license'], ['license', '']]. Please double-check the value/s provided for 'terms_reusability_richness' configuration parameter",
+            "points": 0
+          }
+        ],
+        "name": "rda_r1_01m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "fail"
+      },
+      "rda_r1_1_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "License found : info:eu-repo/semantics/openAccess",
+            "points": 100
+          },
+          {
+            "message": "License found : Creative Commons Attribution 4.0 International",
+            "points": 100
+          },
+          {
+            "message": "License found : https://creativecommons.org/licenses/by/4.0/legalcode",
+            "points": 100
+          }
+        ],
+        "name": "rda_r1_1_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_r1_1_02m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "License/s in use are considered as standard according to SPDX license list: ['https://creativecommons.org/licenses/by/4.0/legalcode'] (points: 100)",
+            "points": 100
+          }
+        ],
+        "name": "rda_r1_1_02m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "pass"
+      },
+      "rda_r1_1_03m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": [
+              {
+                "message": "License/s arenot machine readable according to SPDX",
+                "points": 0
+              }
+            ],
+            "points": 0
+          }
+        ],
+        "name": "rda_r1_1_03m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_r1_2_01m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "Not provenance information in Dublin Core",
+            "points": 0
+          }
+        ],
+        "name": "rda_r1_2_01m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_r1_2_02m": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "Not provenance information in Dublin Core",
+            "points": 0
+          }
+        ],
+        "name": "rda_r1_2_02m",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 10
+        },
+        "test_status": "fail"
+      },
+      "rda_r1_3_01d": {
+        "color": "#E74C3C",
+        "msg": [
+          {
+            "message": "No access information can be found in the metadata for: [['rigths', 'license'], ['license', '']]. Please double-check the value/s provided for 'terms_reusability_richness' configuration parameter",
+            "points": 0
+          }
+        ],
+        "name": "rda_r1_3_01d",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "fail"
+      },
+      "rda_r1_3_01m": {
+        "color": "#2ECC71",
+        "msg": [
+          {
+            "message": "Metadata standard in use complies with a community standard according to FAIRsharing.org",
+            "points": 100
+          }
+        ],
+        "name": "rda_r1_3_01m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      },
+      "rda_r1_3_02d": {
+        "color": "#E74C3C",
+        "msg": [
+          [
+            {
+              "message": "No access information can be found in the metadata for: [['rigths', 'license'], ['license', '']]. Please double-check the value/s provided for 'terms_reusability_richness' configuration parameter",
+              "points": 0
+            }
+          ]
+        ],
+        "name": "rda_r1_3_02d",
+        "points": 0,
+        "score": {
+          "earned": 0,
+          "total": 100,
+          "weight": 15
+        },
+        "test_status": "fail"
+      },
+      "rda_r1_3_02m": {
+        "color": "#2ECC71",
+        "msg": [
+          [
+            {
+              "message": "Metadata standard in use complies with a community standard according to FAIRsharing.org",
+              "points": 100
+            }
+          ],
+          {
+            "message": "The metadata standard in use is compliant with a machine-understandable community standard",
+            "points": 100
+          }
+        ],
+        "name": "rda_r1_3_02m",
+        "points": 100,
+        "score": {
+          "earned": 100,
+          "total": 100,
+          "weight": 20
+        },
+        "test_status": "pass"
+      }
+    }
+  },
+  "evaluator_logs": [
+    "[DEBUG] Initiating FAIR-EVA's <oai_pmh> plugin",
+    "[DEBUG] OAI_BASE IN evaluator: https://zenodo.org/oai2d",
+    "[DEBUG] DC_PREFIX: oai_dc",
+    "[DEBUG] Trying to get metadata",
+    "[DEBUG] Metadata from: https://zenodo.org/oai2d?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai:zenodo.org:8435696",
+    "[DEBUG] Successfuly obtained metadata from repository:                                   metadata_schema  ... qualifier\n0   {http://www.openarchives.org/OAI/2.0/oai_dc/}  ...      None\n1              {http://purl.org/dc/elements/1.1/}  ...      None\n2              {http://purl.org/dc/elements/1.1/}  ...      None\n3              {http://purl.org/dc/elements/1.1/}  ...      None\n4              {http://purl.org/dc/elements/1.1/}  ...      None\n5              {http://purl.org/dc/elements/1.1/}  ...      None\n6              {http://purl.org/dc/elements/1.1/}  ...      None\n7              {http://purl.org/dc/elements/1.1/}  ...      None\n8              {http://purl.org/dc/elements/1.1/}  ...      None\n9              {http://purl.org/dc/elements/1.1/}  ...      None\n10             {http://purl.org/dc/elements/1.1/}  ...      None\n11             {http://purl.org/dc/elements/1.1/}  ...      None\n12             {http://purl.org/dc/elements/1.1/}  ...      None\n13             {http://purl.org/dc/elements/1.1/}  ...      None\n14             {http://purl.org/dc/elements/1.1/}  ...      None\n\n[15 rows x 4 columns]",
+    "[DEBUG] [{'message': 'Found persistent identifier for the metadata: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier is not persistent for the metadata: oai:zenodo.org:8435696', 'points': 0}, {'message': 'Found persistent identifier for the metadata: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier is not persistent for the metadata: oai:zenodo.org:8435696', 'points': 0}]",
+    "[DEBUG] [{'message': 'Found persistent identifier for the data: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier is not persistent for the data: oai:zenodo.org:8435696', 'points': 0}, {'message': 'Found persistent identifier for the data: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier is not persistent for the data: oai:zenodo.org:8435696', 'points': 0}]",
+    "[DEBUG] [{'message': 'Found a globally unique identifier for the metadata: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier found for the metadata is not globally unique: oai:zenodo.org:8435696', 'points': 0}, {'message': 'Found a globally unique identifier for the metadata: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier found for the metadata is not globally unique: oai:zenodo.org:8435696', 'points': 0}]",
+    "[DEBUG] [{'message': 'Found a globally unique identifier for the data: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier found for the data is not globally unique: oai:zenodo.org:8435696', 'points': 0}, {'message': 'Found a globally unique identifier for the data: https://doi.org/10.5281/zenodo.8435696', 'points': 100}, {'message': 'Identifier found for the data is not globally unique: oai:zenodo.org:8435696', 'points': 0}]",
+    "[DEBUG] Potential datasets files found: ['https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1', 'https://zenodo.org/records/8435696/preview/PyHEP2023MatteoMarchegiani.zip?include_deleted=0', 'https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1']",
+    "[ERROR] name 'url' is not defined",
+    "[ERROR] name 'url' is not defined",
+    "[ERROR] name 'url' is not defined",
+    "[DEBUG] Potential datasets files found: ['https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1', 'https://zenodo.org/records/8435696/preview/PyHEP2023MatteoMarchegiani.zip?include_deleted=0', 'https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1']",
+    "[ERROR] name 'url' is not defined",
+    "[ERROR] name 'url' is not defined",
+    "[ERROR] name 'url' is not defined",
+    "[DEBUG] Potential datasets files found: ['https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1', 'https://zenodo.org/records/8435696/preview/PyHEP2023MatteoMarchegiani.zip?include_deleted=0', 'https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1']",
+    "[ERROR] name 'url' is not defined",
+    "[ERROR] name 'url' is not defined",
+    "[ERROR] name 'url' is not defined",
+    "[DEBUG] Metadata includes data access information: ['info:eu-repo/semantics/lecture']",
+    "[DEBUG] https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1",
+    "[DEBUG] https://zenodo.org/records/8435696/files/PyHEP2023MatteoMarchegiani.zip?download=1",
+    "[DEBUG] 10.5281/zenodo.8435696",
+    "[DEBUG] 10.5281/zenodo.8435696",
+    "[WARNING] No access information can be found in the metadata for: [['rigths', 'license'], ['license', '']]. Please double-check the value/s provided for 'terms_reusability_richness' configuration parameter",
+    "[DEBUG] Checking license: info:eu-repo/semantics/openAccess",
+    "[DEBUG] Checking license: Creative Commons Attribution 4.0 International",
+    "[DEBUG] Checking license: https://creativecommons.org/licenses/by/4.0/legalcode",
+    "[DEBUG] https://creativecommons.org/licenses/by/4.0/legalcode is in list",
+    "[DEBUG] License <https://creativecommons.org/licenses/by/4.0/legalcode> is considered as standard by SPDX",
+    "[INFO] License/s in use are considered as standard according to SPDX license list: ['https://creativecommons.org/licenses/by/4.0/legalcode'] (points: 100)",
+    "[DEBUG] Checking license: info:eu-repo/semantics/openAccess",
+    "[DEBUG] Checking license: Creative Commons Attribution 4.0 International",
+    "[DEBUG] Checking license: https://creativecommons.org/licenses/by/4.0/legalcode",
+    "[INFO] None of the license/s defined are standard according to SPDX license list (points: 0)",
+    "[INFO] License/s arenot machine readable according to SPDX",
+    "[WARNING] No access information can be found in the metadata for: [['rigths', 'license'], ['license', '']]. Please double-check the value/s provided for 'terms_reusability_richness' configuration parameter",
+    "[WARNING] No access information can be found in the metadata for: [['rigths', 'license'], ['license', '']]. Please double-check the value/s provided for 'terms_reusability_richness' configuration parameter"
+  ]
+}
