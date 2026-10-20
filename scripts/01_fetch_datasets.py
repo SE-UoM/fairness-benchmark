@@ -292,8 +292,10 @@ def fetch_slice(sl, total_expected):
             # the sort position, not the page size. Back to full size after any good page.
             try:
                 r = get(s, params, f"Slice {name}", tries=9 if size == 1 else 4)
-            except requests.exceptions.HTTPError as e:
-                if size == 1 or e.response is None or e.response.status_code < 500:
+            except requests.exceptions.RequestException as e:
+                # 5xx and timeouts mean "page too heavy"; 4xx is a real error
+                resp = getattr(e, "response", None)
+                if size == 1 or (resp is not None and resp.status_code < 500):
                     raise
                 size //= 2
                 logger.warning(f"Slice {name}: page keeps failing, retrying at page[size]={size}")
