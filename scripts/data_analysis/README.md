@@ -1,0 +1,171 @@
+# Data analysis: assess DOIs with FAIR tools
+
+Reads DOIs from a CSV or Parquet file, assesses each one with a FAIR tool running locally (`tools/*-setup`), and saves one row per DOI to a CSV or Parquet file.
+
+Tools available: `fuji` (F-UJI). The tool must be running first; see [`tools/fuji-setup/README.md`](../../tools/fuji-setup/README.md).
+
+## Run
+
+```powershell
+python scripts/data_analysis/run_analysis.py --tool fuji `
+    --input scripts/data_acquisition/data/datasets_latest.parquet --limit 1000
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--tool` | required | Which tool to run (`fuji`) |
+| `--input` | required | `.csv` or `.parquet` file with the DOIs |
+| `--output` | `scripts/data_analysis/data/<tool>_results.parquet` | `.parquet` or `.csv`, picked by extension |
+| `--doi-column` | `doi` | Column of `--input` holding the DOIs |
+| `--limit` | all | Only the first N DOIs of the input |
+| `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)) |
+| `--batch-size` | 100 | DOIs per reference check and per saved part |
+| `--consolidate-only` | | Only merge saved parts into the output, assess nothing |
+
+**Progress.** A line is logged every 30 s while a batch runs, and after each saved batch:
+
+```
+batch 3/10 | 245/1000 DOIs (24.50%), 2 errors | 33.8 DOIs/min | ETA 0:22:20
+```
+
+The speed and ETA cover the current run only, from its first DOI.
+
+**Resuming.** Run the same command again. DOIs that already have a result are skipped, and DOIs that only have an error row are assessed again. Each DOI ends up with exactly one row: the latest.
+
+## How it works
+
+The run has three stages, each its own module, plus one adapter per tool:
+
+| Stage | Module | Does |
+|---|---|---|
+| Acquire | [`acquire.py`](acquire.py) | Reads the DOIs with DuckDB (only the selected rows reach Python), removes empty values and duplicates, applies `--limit`, and skips DOIs already done |
+| Process | [`process.py`](process.py) | Assesses DOIs in batches, `--workers` at a time, with the reference check below. A DOI that fails gets an error row; the run continues |
+| Save | [`save.py`](save.py) | Writes each verified batch to `<output>.parts/`, then merges everything into `<output>` at the end |
+| Tool | [`tools/`](tools/) | One adapter per tool, implementing [`tools/base.py`](tools/base.py): `assess(doi)` calls the tool, `to_row(doi, raw)` turns its response into a row |
+
+**Reference check.** Remote servers (Zenodo, DataCite, doi.org) can rate-limit the tool when we assess many DOIs at once. F-UJI doesn't report this as an error: a blocked page just looks like missing metadata, and the score drops. To catch it:
+- Before the first DOI, the tool's reference DOI is assessed alone. Its score is the run's **baseline**. If this fails (tool not running, wrong credentials), the run stops.
+- Every batch also assesses the reference DOI, as its last job.
+- **If the reference matches the baseline,** the batch is saved.
+- **If it doesn't,** the whole batch is thrown away and the run continues with 1 worker. It re-checks the reference alone every 60 s until it matches again, then redoes the batch.
+- The run stops after 10 failed re-checks, or after the same batch fails 3 times. Batches saved before that are kept.
+
+What it doesn't catch:
+- throttling that only hits repositories other than the reference DOI's (Zenodo for F-UJI)
+- a batch throttled only at its start, if throttling ended before the reference ran
+
+**Interrupting.**
+- **Ctrl+C:** discards the current batch, which hasn't been verified yet, and merges what was saved. At most `--batch-size` DOIs of work are lost, and they're redone next run.
+- **Hard kill:** leaves `<output>.parts/` (merged by the next run or `--consolidate-only`) and `<output>.lock`.
+
+**Lock.** A run holds `<output>.lock` for as long as it runs, so two runs can't write the same output. If a run was killed, delete the lock file by hand. The error message names it.
+
+## Choosing `--workers`
+
+Measured on 2026-10-21 with F-UJI. The same 50 DOIs (`--limit 50` of `datasets_latest.parquet`), one batch each:
+
+| Workers | Time | DOIs/min | Errors | Reference check |
+|---|---|---|---|---|
+| 1 | 376 s | 8.3 | 0 | passed |
+| 2 | 186 s | 17.3 | 0 | passed |
+| 4 | 123 s | 27.4 | 0 | passed |
+| 8 | 103 s | 34.0 | 0 | passed |
+
+- **Scores were identical at 2, 4 and 8 workers,** for every DOI and every `fuji_score_percent_*` column.
+- **The 1-worker run differed on one DOI.** `10.57451/lhd.a.nb2pwr.49821.1` scored I1 0 instead of 100 (FAIR 57.69 instead of 65.38). That's a remote glitch, not concurrency: the parallel runs agree with each other and with the neighbouring DOIs of the same series.
+- **The default is 8,** the fastest setting.
+- **Caveat:** 48 of these 50 DOIs are from one repository (NIFS), so this doesn't show how Zenodo or DataCite react to 8 parallel requests. If they throttle, the reference check discards the batch and drops to 1 worker.
+
+## Notes
+
+- **Prefer Parquet.** `fuji_results` holds the full response (~80 KB per DOI as JSON). Parquet compresses it heavily; CSV doesn't.
+- **Results are a snapshot of the live web.** The tool reads the repository's pages as they are at run time, so the same DOI can score differently on another day. `fuji_assessed_at` records when each DOI was assessed.
+- **Joining with the input:** every tool's output has `doi`, so join on it, e.g. in DuckDB: `SELECT * FROM 'datasets_latest.parquet' d JOIN 'data/fuji_results.parquet' f USING (doi)`.
+- **Adding a tool:**
+  1. Write `tools/<name>.py` implementing [`FairTool`](tools/base.py).
+  2. Register it in [`tools/__init__.py`](tools/__init__.py).
+  3. Add a `### Columns: <name>` section below. `tests/test_fuji.py` checks that every registered tool's columns are documented.
+
+Tests: `pytest scripts/data_analysis/tests`
+
+## F-UJI (`--tool fuji`)
+
+- **API:** `http://127.0.0.1:1071/fuji/api/v1/evaluate` (override with the `FUJI_URL` environment variable). Credentials `FUJI_USER` / `FUJI_PASSWORD` come from `tools/fuji-setup/.env`.
+- **Request:** `metric_version=metrics_v0.8`, `use_datacite=true`, `use_headless=true`, `test_debug=true` (the same as `tools/fuji-setup/test-fuji.ps1`), with a 900 s timeout.
+- **Reference DOI:** `10.5281/zenodo.8435696`, compared on `fuji_score_percent_fair` (88.46 in our reference result).
+- **What the fields mean:** [`tools/fuji-setup/results/fuji-results-details.md`](../../tools/fuji-setup/results/fuji-results-details.md).
+- **Score column names:** `<K>` is an F-UJI summary key: a letter (`F`, `A`, `I`, `R`), a sub-principle such as `A1.1`, or `FAIR` overall. In the column name it is lowercased with `.` replaced by `_`.
+
+**Error rows** have only `doi` and `fuji_error` set. That happens on a non-200 status, a timeout, a connection error, a body that isn't JSON, or a response without `summary`.
+
+### Columns: fuji
+
+| Column | Type | Meaning |
+|---|---|---|
+| `doi` | string | The DOI as read from the input |
+| `normalized_object_identifier` | string | The identifier as F-UJI normalized it (`request.normalized_object_identifier`) |
+| `resolved_url` | string | Where the DOI resolved to |
+| `fuji_metric_specification` | string | DOI of the metric specification used |
+| `fuji_metric_version` | string | Metric version (`0.8`) |
+| `fuji_software_version` | string | F-UJI version (`4.0.1`) |
+| `fuji_total_metrics` | number | Number of metrics assessed (17) |
+| `fuji_assessed_at` | string | When F-UJI started the assessment (`start_timestamp`, UTC) |
+| `fuji_score_earned_f` | number | Points earned under `F` |
+| `fuji_score_earned_a` | number | Points earned under `A` |
+| `fuji_score_earned_i` | number | Points earned under `I` |
+| `fuji_score_earned_r` | number | Points earned under `R` |
+| `fuji_score_earned_f1` | number | Points earned under `F1` |
+| `fuji_score_earned_f2` | number | Points earned under `F2` |
+| `fuji_score_earned_f3` | number | Points earned under `F3` |
+| `fuji_score_earned_f4` | number | Points earned under `F4` |
+| `fuji_score_earned_a1` | number | Points earned under `A1` |
+| `fuji_score_earned_a1_1` | number | Points earned under `A1.1` |
+| `fuji_score_earned_a1_2` | number | Points earned under `A1.2` |
+| `fuji_score_earned_i1` | number | Points earned under `I1` |
+| `fuji_score_earned_i2` | number | Points earned under `I2` |
+| `fuji_score_earned_i3` | number | Points earned under `I3` |
+| `fuji_score_earned_r1` | number | Points earned under `R1` |
+| `fuji_score_earned_r1_1` | number | Points earned under `R1.1` |
+| `fuji_score_earned_r1_2` | number | Points earned under `R1.2` |
+| `fuji_score_earned_r1_3` | number | Points earned under `R1.3` |
+| `fuji_score_earned_fair` | number | Points earned over all metrics |
+| `fuji_score_percent_f` | number | Points earned / maximum × 100 for `F` |
+| `fuji_score_percent_a` | number | Points earned / maximum × 100 for `A` |
+| `fuji_score_percent_i` | number | Points earned / maximum × 100 for `I` |
+| `fuji_score_percent_r` | number | Points earned / maximum × 100 for `R` |
+| `fuji_score_percent_f1` | number | Points earned / maximum × 100 for `F1` |
+| `fuji_score_percent_f2` | number | Points earned / maximum × 100 for `F2` |
+| `fuji_score_percent_f3` | number | Points earned / maximum × 100 for `F3` |
+| `fuji_score_percent_f4` | number | Points earned / maximum × 100 for `F4` |
+| `fuji_score_percent_a1` | number | Points earned / maximum × 100 for `A1` |
+| `fuji_score_percent_a1_1` | number | Points earned / maximum × 100 for `A1.1` |
+| `fuji_score_percent_a1_2` | number | Points earned / maximum × 100 for `A1.2` |
+| `fuji_score_percent_i1` | number | Points earned / maximum × 100 for `I1` |
+| `fuji_score_percent_i2` | number | Points earned / maximum × 100 for `I2` |
+| `fuji_score_percent_i3` | number | Points earned / maximum × 100 for `I3` |
+| `fuji_score_percent_r1` | number | Points earned / maximum × 100 for `R1` |
+| `fuji_score_percent_r1_1` | number | Points earned / maximum × 100 for `R1.1` |
+| `fuji_score_percent_r1_2` | number | Points earned / maximum × 100 for `R1.2` |
+| `fuji_score_percent_r1_3` | number | Points earned / maximum × 100 for `R1.3` |
+| `fuji_score_percent_fair` | number | Points earned / maximum × 100 over all metrics; the headline FAIR score |
+| `fuji_maturity_f` | number | Maturity 0–3 for `F` |
+| `fuji_maturity_a` | number | Maturity 0–3 for `A` |
+| `fuji_maturity_i` | number | Maturity 0–3 for `I` |
+| `fuji_maturity_r` | number | Maturity 0–3 for `R` |
+| `fuji_maturity_f1` | number | Maturity 0–3 for `F1` |
+| `fuji_maturity_f2` | number | Maturity 0–3 for `F2` |
+| `fuji_maturity_f3` | number | Maturity 0–3 for `F3` |
+| `fuji_maturity_f4` | number | Maturity 0–3 for `F4` |
+| `fuji_maturity_a1` | number | Maturity 0–3 for `A1` |
+| `fuji_maturity_a1_1` | number | Maturity 0–3 for `A1.1` |
+| `fuji_maturity_a1_2` | number | Maturity 0–3 for `A1.2` |
+| `fuji_maturity_i1` | number | Maturity 0–3 for `I1` |
+| `fuji_maturity_i2` | number | Maturity 0–3 for `I2` |
+| `fuji_maturity_i3` | number | Maturity 0–3 for `I3` |
+| `fuji_maturity_r1` | number | Maturity 0–3 for `R1` |
+| `fuji_maturity_r1_1` | number | Maturity 0–3 for `R1.1` |
+| `fuji_maturity_r1_2` | number | Maturity 0–3 for `R1.2` |
+| `fuji_maturity_r1_3` | number | Maturity 0–3 for `R1.3` |
+| `fuji_maturity_fair` | number | Mean maturity of `F`, `A`, `I`, `R` (can be fractional, e.g. 2.5) |
+| `fuji_results` | string | The full F-UJI response as JSON |
+| `fuji_error` | string | Empty on success, otherwise why the assessment failed |
