@@ -1,0 +1,67 @@
+"""
+Assess DOIs with a FAIR tool and save one row per DOI: acquire (read DOIs) -> process (run the
+tool) -> save (CSV or Parquet). See scripts/data_analysis/README.md.
+
+    python scripts/data_analysis/run_analysis.py --tool fuji \
+        --input scripts/data_acquisition/data/datasets_latest.parquet --limit 1000
+
+Re-running the same command resumes: DOIs with a saved result are skipped, failed ones retried.
+"""
+
+import argparse
+import logging
+import sys
+from pathlib import Path
+
+import process
+from acquire import read_dois
+from save import ResultWriter
+from tools import TOOLS
+
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--tool", required=True, choices=TOOLS)
+    p.add_argument("--input", help=".csv or .parquet file with DOIs (not needed with --consolidate-only)")
+    p.add_argument("--output", help="default: scripts/data_analysis/data/<tool>_results.parquet")
+    p.add_argument("--doi-column", default="doi")
+    p.add_argument("--limit", type=int, help="only the first N DOIs of the input")
+    p.add_argument("--workers", type=int, default=8, help="assessments running at the same time")
+    p.add_argument("--batch-size", type=int, default=100, help="DOIs per reference check and saved part")
+    p.add_argument("--consolidate-only", action="store_true", help="only merge saved parts into the output")
+    args = p.parse_args(argv)
+    if not args.consolidate_only and not args.input:
+        p.error("--input is required unless --consolidate-only is given")
+
+    tool_cls = TOOLS[args.tool]
+    output = Path(args.output) if args.output else DATA_DIR / f"{tool_cls.name}_results.parquet"
+    status = 0
+    try:
+        # Created before the lock and the DOI scan, so missing credentials fail fast
+        tool = None if args.consolidate_only else tool_cls()
+        with ResultWriter(output, tool_cls) as writer:
+            if tool is not None:
+                dois = read_dois(args.input, args.doi_column, args.limit, exclude=writer.done_dois())
+                logger.info("%d DOIs to assess with %s -> %s", len(dois), tool.name, output)
+                try:
+                    process.run(tool, dois, args.workers, args.batch_size, writer.write_batch)
+                except KeyboardInterrupt:
+                    logger.warning("interrupted: the current unverified batch is discarded, "
+                                   "re-run the same command to continue")
+                except process.ReferenceCheckFailed as e:
+                    logger.error("stopped: %s. Batches saved so far are kept", e)
+                    status = 1
+            writer.consolidate()  # also after a stop, so saved batches reach the output
+    except (ValueError, RuntimeError) as e:  # bad input/output, missing credentials, lock present
+        logger.error("%s", e)
+        return 1
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
