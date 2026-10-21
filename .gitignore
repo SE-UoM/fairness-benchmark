@@ -13,6 +13,8 @@ scripts/data_acquisition/data/slices/*.csv
 *.tmp
 *.parquet
 data/my_merge.csv
+# Analysis outputs (scripts/data_analysis/run_analysis.py)
+scripts/data_analysis/data/
 
 # Third-party tool sources (cloned by tools/*-setup/start scripts)
 tools/fuji/
