@@ -3,6 +3,7 @@
   "collection": "raise-local-data",
   "created_at": "2026-10-20T12:40:08",
   "name": "PocketCoffea: a configuration layer for CMS analyses with Coffea - PocketCoffea: a configuration layer for CMS analyses with Coffea - Evaluation of https://doi.org/10.5281/zenodo.8435696",
+  
   "metadata": {
     "title": [
       "PocketCoffea: a configuration layer for CMS analyses with Coffea"
@@ -19,10 +20,13 @@
       "https://creativecommons.org/licenses/by/4.0/legalcode"
     ]
   },
+
   "score": 14,
   "score_max": 22,
   "score_percent": 63.64,
+
   "@type": "http://semanticscience.org/resource/ProcessStatus",
+
   "@context": {
     "eval": "http://w3id.org/FAIR_Evaluator/schema#",
     "prov": "https://www.w3.org/ns/prov#",
@@ -53,6 +57,7 @@
     "score_percent": "http://semanticscience.org/resource/hasConcretization",
     "metadata": "http://semanticscience.org/resource/metadata"
   },
+  
   "contains": {
     "http://tests:8000/tests/a1-metadata-authorization": [
       {
@@ -1214,10 +1219,14 @@
       }
     ]
   },
+  
   "license": {
     "@id": "https://creativecommons.org/licenses/by/4.0/"
   },
+  
   "_id": "9fb2d78bb6946b867c577064da29ab95d0c9f053",
+  
   "@id": "https://w3id.org/fair-enough/evaluations/9fb2d78bb6946b867c577064da29ab95d0c9f053",
+  
   "duration": "6.127698"
 }

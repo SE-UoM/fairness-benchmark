@@ -210,6 +210,8 @@
         "test_status": "fail"
       }
     },
+
+
     "findable": {
       "rda_f1_01d": {
         "color": "#2ECC71",
@@ -397,6 +399,8 @@
         "test_status": "pass"
       }
     },
+
+
     "interoperable": {
       "rda_i1_01d": {
         "color": "#2ECC71",
@@ -618,6 +622,8 @@
         "test_status": "pass"
       }
     },
+
+
     "reusable": {
       "rda_r1_01m": {
         "color": "#E74C3C",
