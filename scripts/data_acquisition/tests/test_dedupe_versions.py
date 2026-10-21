@@ -1,4 +1,4 @@
-"""Tests for scripts/02_dedupe_versions.py on a tiny synthetic CSV. Run: pytest scripts/tests"""
+"""Tests for scripts/data_acquisition/03_dedupe_versions.py on a tiny synthetic CSV. Run: pytest scripts/data_acquisition/tests"""
 
 import csv
 import importlib.util
@@ -7,7 +7,7 @@ from pathlib import Path
 
 # The script name starts with a digit, so it can't be imported normally
 _spec = importlib.util.spec_from_file_location(
-    "dedupe_versions", Path(__file__).resolve().parents[1] / "02_dedupe_versions.py"
+    "dedupe_versions", Path(__file__).resolve().parents[1] / "03_dedupe_versions.py"
 )
 dedupe_versions = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dedupe_versions)

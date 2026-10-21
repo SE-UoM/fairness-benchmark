@@ -3,9 +3,9 @@ Merge the slice CSVs in data/slices/ into one new file, leaving every slice file
 Output: data/datasets_metadata_merged.parquet (or .csv if -o ends in .csv)
 
 Usage:
-    python scripts/merge_slices.py                  # finished slices only (<SLICE>.csv[.gz])
-    python scripts/merge_slices.py --include-parts  # also unfinished slices (<SLICE>.part.csv)
-    python scripts/merge_slices.py -o data/foo.csv  # custom output file
+    python scripts/data_acquisition/02_merge_slices.py                  # finished slices only (<SLICE>.csv[.gz])
+    python scripts/data_acquisition/02_merge_slices.py --include-parts  # also unfinished slices (<SLICE>.part.csv)
+    python scripts/data_acquisition/02_merge_slices.py -o data/foo.csv  # custom output file
 
 Files whose header differs from the first one (old schema) are skipped with a warning.
 DuckDB reads the slices in batches, in parallel; one writer appends each batch in slice order.

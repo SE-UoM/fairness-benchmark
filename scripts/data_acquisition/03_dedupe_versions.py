@@ -2,7 +2,7 @@
 Collapse multiple versions of the same dataset to the latest one.
 Input: data/datasets_metadata.csv (never modified). Output: data/datasets_latest.csv
 Input and output may be .csv or .parquet (picked by extension):
-    python scripts/02_dedupe_versions.py [INPUT] [OUTPUT]
+    python scripts/data_acquisition/03_dedupe_versions.py [INPUT] [OUTPUT]
 
 Versions are grouped by union-find over version edges: IsVersionOf (-> concept DOI),
 IsPreviousVersionOf / IsNewVersionOf, and DOI patterns for Figshare (`10.6084/...vN`) and

@@ -7,7 +7,7 @@ __pycache__/
 
 # Secrets
 .env
-scripts/data/slices/*.csv
+scripts/data_acquisition/data/slices/*.csv
 
 # Merge outputs and temp files (large, regenerable)
 *.tmp
