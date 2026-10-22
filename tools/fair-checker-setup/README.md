@@ -96,7 +96,39 @@ F-UJI: 88.46 %, FAIR EVA: 68.33 % for the same DOI.
 | **Registries** | F2B/I2/R13 query OLS → LOV → BioPortal only (not AgroPortal/EarthPortal, which `main` added later) |
 | **Unreachable registry = known** | A term counts as unknown only if all three registries answer False; an error or timeout returns None and the term passes. Missing BioPortal key → F2B/I2/R13 always 2. A registry outage during a batch run inflates those three metrics for the affected records. Check the container log for `Cound not connect` |
 | **Unknown terms not in the result** | Which terms failed F2B is only in the container log (`docker logs raise-fair-checker`), not in the JSON `comment` |
-| **Errors score 0** | An exception in a metric gives score 0 with the reason in `comment`; not cached |
+| **One failing metric fails the whole request** | When an exception escapes a metric, `evaluate()` logs it and returns nothing; `/legacy/metrics_all` then crashes on `None.get_metrics()` and answers **HTTP 500**, so all 12 scores of that DOI are lost. Exceptions are not cached, so a retry runs the metric again. This is what happens while LOV is down, see [LOV outage](#lov-outage-2026-10-22) |
+| **Registry answers cached 7 days** | Every OLS / LOV / BioPortal answer per term is cached on disk for 168 h, including `None` ("unreachable"). A registry that was unreachable for a term keeps counting that term as known for a week, even after it is back. `docker compose down` + `up` (new container) clears the cache; `restart` does not |
+
+## LOV outage (2026-10-22)
+
+**Status: open, no decision yet. FAIR-Checker is unchanged (option 1 below is what is in effect).**
+
+LOV ([Linked Open Vocabularies](https://lov.linkeddata.es/), one of the three registries F2B/I2/R13 query) is unreachable since some time after 2026-10-20. Measured 2026-10-22, from this PC, from the FAIR-Checker container and from an outside network: the TCP connection opens and the server drops it before TLS completes (`curl` exit 35, `SSLEOFError` in Python). The whole `linkeddata.es` domain and `oeg.fi.upm.es` (the Ontology Engineering Group at Universidad Politécnica de Madrid, who run LOV) fail the same way; `www.upm.es` answers. On 2026-10-20 LOV's website and REST API already returned 404 but its SPARQL endpoint, the one FAIR-Checker uses, answered 200 (see [`../fair-enough-setup/README.md`](../fair-enough-setup/README.md#known-limitations-kept-as-is)). No announcement found; the only report is GitHub issue [pyvandenbussche/lov#84](https://github.com/pyvandenbussche/lov/issues/84) ("LOV website is down", 2026-06-30, no answer).
+
+### Problem 1: LOV unreachable → every DOI fails
+
+`ask_LOV` handles an LOV *answer* that isn't 200 (returns `None`), but not a connection error: `requests.get` raises, the exception escapes F2B, and the whole request returns HTTP 500 ([One failing metric fails the whole request](#known-limitations-kept-as-is)). The strong F2B check asks all three registries about every class and property in the metadata ([`inspect_onto_reg`](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/util.py#L447-L475)), so every DOI with any metadata reaches LOV unless the answer is still cached: on 2026-10-22 both `10.34740/kaggle/ds/697352` (`schema:Dataset`) and the reference `10.5281/zenodo.8435696` (`schema:CreativeWork`) returned 500. So **FAIR-Checker cannot assess anything while LOV is down.**
+
+### Problem 2: if FAIR-Checker carries on without LOV, F2B/I2/R13 are inflated for a week
+
+If the connection error were caught and returned as `None` (what `ask_LOV`'s own docstring promises: "None if registry is unreachable"), two existing behaviours combine:
+- **Unreachable = known:** the strong F2B check counts a term as unknown only if OLS, LOV *and* BioPortal all answer "no"; `None` is not "no", so the term passes. F2B, and I2 and R13 which reuse it, score higher than with LOV up (for the Zenodo reference: 1 → 2 each, as measured without a BioPortal key on 2026-10-20).
+- **Cached 7 days:** that `None` is cached per term for 168 h, so the inflation continues for a week after LOV is back unless the container is recreated.
+
+### Options
+
+| | 1. Change nothing (in effect) | 2. Patch `ask_LOV` to catch connection errors |
+|---|---|---|
+| While LOV is down | No FAIR-Checker data. `run_analysis.py --tool fair_checker` stops at the baseline (the reference DOI returns 500) with a clear error; nothing is saved | FAIR-Checker runs and returns all 12 scores |
+| Score quality | Correct once LOV is back | F2B, I2, R13 inflated for every DOI assessed while LOV is down, and for 7 days after for the terms already looked up |
+| If LOV fails during a run | Affected DOIs get error rows (HTTP 500) and are retried on the next run; the reference check also fails and pauses the run | The reference's F2B/I2/R13 rise to 2, so the reference check discards the batch and pauses the run, but the `None` answers are already cached |
+| Code change | None | One `try/except` in the installed `metrics/util.py`, documented like the other changes |
+
+**Before a run**, check that LOV answers (should print `200`):
+
+```powershell
+curl.exe -s -o NUL -m 30 -w "%{http_code}`n" "https://lov.linkeddata.es/dataset/lov/sparql?query=ASK+%7B+%3Chttp%3A%2F%2Fschema.org%2FDataset%3E+%3Fp+%3Fo+%7D"
+```
 
 ## Notes
 
@@ -136,5 +168,9 @@ Code links point to tag [`v1.3.4`](https://github.com/IFB-ElixirFr/FAIR-checker/
 | Duplicate metrics | [`metrics/I1_Impl.py` L24](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/I1_Impl.py#L24), [`metrics/I2_Impl.py` L24](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/I2_Impl.py#L24), [`metrics/R13_Impl.py` L24](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/R13_Impl.py#L24) ("Delegated to F2A/F2B") |
 | Score cache 60 s | [`metrics/AbstractFAIRMetrics.py` L8](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/AbstractFAIRMetrics.py#L8); cache branch returns without setting the metric name, [L115–125](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/AbstractFAIRMetrics.py#L115-L125); observed by us (2026-10-20): 9 of 12 names empty on a repeat request |
 | Harvested RDF cache 10 min | [`metrics/WebResource.py` L26](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/WebResource.py#L26) |
+| A metric's exception fails the whole request | `evaluate()` catches, logs and returns nothing: [`metrics/AbstractFAIRMetrics.py` L145–146](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/AbstractFAIRMetrics.py#L145-L146); the route then calls `result.get_metrics()`: [`app.py` L570](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/app.py#L570). Measured by us (2026-10-22): HTTP 500, `AttributeError: 'NoneType' object has no attribute 'get_metrics'` in the container log |
+| LOV connection errors not caught | `ask_LOV` [`metrics/util.py` L344–368](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/util.py#L344-L368): `requests.get(...)` with no `try` (and no timeout); docstring "None if registry is unreachable" |
+| Registry answers cached 168 h | `@dcache.memoize(expire=ttl_cache_seconds)` on `ask_OLS` / `ask_LOV` / `ask_BioPortal` ([`metrics/util.py` L276, L315, L343](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/util.py#L343)); `ttl_cache_seconds` from `config.Config` `CACHE_CONTROLLED_VOCAB_TIMER = 168` hours ([`config.py` L20–22](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/config.py#L20-L22)) |
+| LOV down | Measured by us (2026-10-22, see [LOV outage](#lov-outage-2026-10-22)); [pyvandenbussche/lov#84](https://github.com/pyvandenbussche/lov/issues/84) |
 | Score stored as a string | [`metrics/Evaluation.py` L124–125](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/Evaluation.py#L124-L125) |
 | Total = sum / (2 × n) × 100 | Web UI, [`templates/check.html` L299](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/templates/check.html#L299) (`aggregated_score*100/(2*n)`) |
