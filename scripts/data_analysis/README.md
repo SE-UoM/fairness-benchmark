@@ -2,7 +2,7 @@
 
 Reads DOIs from a CSV or Parquet file, assesses each one with a FAIR tool running locally (`tools/*-setup`), and saves one row per DOI to a CSV or Parquet file.
 
-Tools available: `fuji` (F-UJI). The tool must be running first; see [`tools/fuji-setup/README.md`](../../tools/fuji-setup/README.md).
+Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)) and `fair_enough` ([FAIR Enough](#fair-enough---tool-fair_enough)). The tool must be running first; see [`tools/README.md`](../../tools/README.md).
 
 ## Run
 
@@ -13,7 +13,7 @@ python scripts/data_analysis/run_analysis.py --tool fuji `
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--tool` | required | Which tool to run (`fuji`) |
+| `--tool` | required | Which tool to run (`fuji`, `fair_enough`) |
 | `--input` | required | `.csv` or `.parquet` file with the DOIs |
 | `--output` | `scripts/data_analysis/data/<tool>_results.parquet` | `.parquet` or `.csv`, picked by extension |
 | `--doi-column` | `doi` | Column of `--input` holding the DOIs |
@@ -78,7 +78,7 @@ Measured on 2026-10-21 with F-UJI. The same 50 DOIs (`--limit 50` of `datasets_l
 
 ## Notes
 
-- **Prefer Parquet.** `fuji_results` holds the full response (~80 KB per DOI as JSON). Parquet compresses it heavily; CSV doesn't.
+- **Prefer Parquet.** `fuji_results` and `fair_enough_results` hold the full response (~80 KB per DOI as JSON for F-UJI). Parquet compresses it heavily; CSV doesn't.
 - **Results are a snapshot of the live web.** The tool reads the repository's pages as they are at run time, so the same DOI can score differently on another day. `fuji_assessed_at` records when each DOI was assessed.
 - **Joining with the input:** every tool's output has `doi`, so join on it, e.g. in DuckDB: `SELECT * FROM 'datasets_latest.parquet' d JOIN 'data/fuji_results.parquet' f USING (doi)`.
 - **Adding a tool:**
@@ -169,3 +169,24 @@ Tests: `pytest scripts/data_analysis/tests`
 | `fuji_maturity_fair` | number | Mean maturity of `F`, `A`, `I`, `R` (can be fractional, e.g. 2.5) |
 | `fuji_results` | string | The full F-UJI response as JSON |
 | `fuji_error` | string | Empty on success, otherwise why the assessment failed |
+
+## FAIR Enough (`--tool fair_enough`)
+
+- **API:** `http://127.0.0.1:8100/evaluations` (override with the `FAIR_ENOUGH_URL` environment variable). No login.
+- **Request:** `{"subject": "https://doi.org/<doi>", "collection": "raise-local-data"}` (the same as `tools/fair-enough-setup/test-fair-enough.ps1`), with a 900 s timeout. Always `raise-local-data`: FAIR Enough's other collections send every test to public servers.
+- **Reference DOI:** `10.5281/zenodo.8435696`, compared on `fair_enough_total` (63.64 in our reference result).
+- **What it scores:** 22 tests, each 0 or 1. The API returns only the overall score, no F/A/I/R totals ([`evaluations.py`](https://github.com/MaastrichtU-IDS/fair-enough/blob/0f167142be7cc3b3c03dea5ec8002b181a5b0a73/backend/app/api/evaluations.py#L129-L131)). Each test's result and log are in `fair_enough_results` under `contains`. Known issues with single tests: [`tools/fair-enough-setup/README.md`](../../tools/fair-enough-setup/README.md#known-limitations-kept-as-is).
+- **A test that errors counts as 0** (FAIR Enough stores it as the string `"Error: ..."` under `contains`), so it doesn't make the row an error row.
+
+**Error rows** have only `doi` and `fair_enough_error` set. That happens on a status other than 200/201, a timeout, a connection error, a body that isn't JSON, or a response without `score_percent`.
+
+### Columns: fair_enough
+
+| Column | Type | Meaning |
+|---|---|---|
+| `doi` | string | The DOI as read from the input |
+| `fair_enough_score` | number | Tests passed (`score`) |
+| `fair_enough_max` | number | Tests run (`score_max`, 22) |
+| `fair_enough_total` | number | `fair_enough_score` / `fair_enough_max` × 100 (`score_percent`); the headline FAIR score |
+| `fair_enough_results` | string | The full FAIR Enough response as JSON |
+| `fair_enough_error` | string | Empty on success, otherwise why the assessment failed |
