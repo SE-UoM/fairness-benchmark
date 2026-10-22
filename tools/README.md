@@ -55,7 +55,7 @@ Only what was needed to run each tool as its authors intended; no change to any 
 | F-UJI | Own image: Java/Tika in a separate container (upstream image removes Java), Chromium added, random API password |
 | FAIR EVA | `pandas<3` (pandas 3 silently breaks F2-01M); hard-coded Chrome 39 user-agent replaced (Zenodo answers 403 to it) |
 | FAIR-Checker | Exact dependency versions frozen (no upstream lock file); server on 0.0.0.0 with debugger off; MongoDB 6.0; skip one file whose name ends with a space (Windows) |
-| FAIR Enough | Tests service dependencies resolved as of 2023-06-30 (with today's versions it does not start); local collection `raise-local-data` with the same 22 tests; MongoDB 5.0 |
+| FAIR Enough | Tests service dependencies resolved as of 2023-06-30 (with today's versions it does not start); local collection `raise-local-data` with the same 22 tests; MongoDB 5.0; one-line fair-test fix so each response carries only its own logs (upstream shares one logger across all requests, +~1 MB per evaluation; scores unaffected) |
 
 ## Layout
 
