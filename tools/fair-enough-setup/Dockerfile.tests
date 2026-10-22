@@ -24,5 +24,14 @@ COPY fair-enough-metrics/ /app/
 RUN uv pip install --system --no-cache --exclude-newer 2023-06-30T00:00:00Z \
         "fair-test==0.1.4" PyYAML PyShEx pyshacl "uvicorn[standard]" setuptools
 
+# Log fix, no effect on scores: fair-test's MetadataHarvester declares
+# `logs: FairTestLogger = FairTestLogger()`, one logger shared by every harvester in the process,
+# and every test copies it into its result. So each response carries the logs of all earlier
+# evaluations (+~1 MB per evaluation, measured 2026-10-22). Give each harvester its own logger.
+# Still unfixed in fair-test's main branch. The grep fails the build if the line ever changes.
+RUN f=/usr/local/lib/python3.9/site-packages/fair_test/metadata_harvester.py \
+ && sed -i 's/logs: FairTestLogger = FairTestLogger()/logs: FairTestLogger = field(default_factory=FairTestLogger)/' "$f" \
+ && grep -q 'logs: FairTestLogger = field(default_factory=FairTestLogger)' "$f"
+
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
