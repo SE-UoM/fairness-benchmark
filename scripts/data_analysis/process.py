@@ -28,7 +28,11 @@ def assess_one(tool, doi):
 
 
 def _reference_value(row, tool):
-    return None if row.get(f"{tool.name}_error") else row.get(tool.check_column)
+    if row.get(f"{tool.name}_error"):
+        return None
+    if isinstance(tool.check_column, list):
+        return tuple(row.get(c) for c in tool.check_column)
+    return row.get(tool.check_column)
 
 
 def _run_batch(tool, batch, workers, on_tick=lambda finished: None):

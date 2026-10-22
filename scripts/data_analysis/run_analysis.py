@@ -39,6 +39,11 @@ def main(argv=None):
         p.error("--input is required unless --consolidate-only is given")
 
     tool_cls = TOOLS[args.tool]
+    max_workers = getattr(tool_cls, "max_workers", None)
+    if max_workers and args.workers > max_workers:
+        logger.info("%s handles at most %d request(s) at a time: --workers %d -> %d",
+                    tool_cls.name, max_workers, args.workers, max_workers)
+        args.workers = max_workers
     output = Path(args.output) if args.output else DATA_DIR / f"{tool_cls.name}_results.parquet"
     status = 0
     try:
