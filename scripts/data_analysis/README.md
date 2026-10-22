@@ -2,7 +2,7 @@
 
 Reads DOIs from a CSV or Parquet file, assesses each one with a FAIR tool running locally (`tools/*-setup`), and saves one row per DOI to a CSV or Parquet file.
 
-Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)) and `fair_enough` ([FAIR Enough](#fair-enough---tool-fair_enough)). The tool must be running first; see [`tools/README.md`](../../tools/README.md).
+Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)), `fair_enough` ([FAIR Enough](#fair-enough---tool-fair_enough)) and `fair_checker` ([FAIR-Checker](#fair-checker---tool-fair_checker)). The tool must be running first; see [`tools/README.md`](../../tools/README.md).
 
 ## Run
 
@@ -13,12 +13,12 @@ python scripts/data_analysis/run_analysis.py --tool fuji `
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--tool` | required | Which tool to run (`fuji`, `fair_enough`) |
+| `--tool` | required | Which tool to run (`fuji`, `fair_enough`, `fair_checker`) |
 | `--input` | required | `.csv` or `.parquet` file with the DOIs |
 | `--output` | `scripts/data_analysis/data/<tool>_results.parquet` | `.parquet` or `.csv`, picked by extension |
 | `--doi-column` | `doi` | Column of `--input` holding the DOIs |
 | `--limit` | all | Only the first N DOIs of the input |
-| `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)) |
+| `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)). Lowered automatically for tools that can't run in parallel (`fair_checker`: 1) |
 | `--batch-size` | 100 | DOIs per reference check and per saved part |
 | `--consolidate-only` | | Only merge saved parts into the output, assess nothing |
 
@@ -44,7 +44,7 @@ The run has three stages, each its own module, plus one adapter per tool:
 | Tool | [`tools/`](tools/) | One adapter per tool, implementing [`tools/base.py`](tools/base.py): `assess(doi)` calls the tool, `to_row(doi, raw)` turns its response into a row |
 
 **Reference check.** Remote servers (Zenodo, DataCite, doi.org) can rate-limit the tool when we assess many DOIs at once. F-UJI doesn't report this as an error: a blocked page just looks like missing metadata, and the score drops. To catch it:
-- Before the first DOI, the tool's reference DOI is assessed alone. Its score is the run's **baseline**. If this fails (tool not running, wrong credentials), the run stops.
+- Before the first DOI, the tool's reference DOI is assessed alone. Its score (for FAIR-Checker, which has no total: all 12 metric scores) is the run's **baseline**. If this fails (tool not running, wrong credentials), the run stops.
 - Every batch also assesses the reference DOI, as its last job.
 - **If the reference matches the baseline,** the batch is saved.
 - **If it doesn't,** the whole batch is thrown away and the run continues with 1 worker. It re-checks the reference alone every 60 s until it matches again, then redoes the batch.
@@ -78,7 +78,7 @@ Measured on 2026-10-21 with F-UJI. The same 50 DOIs (`--limit 50` of `datasets_l
 
 ## Notes
 
-- **Prefer Parquet.** `fuji_results` and `fair_enough_results` hold the full response (~80 KB per DOI as JSON for F-UJI). Parquet compresses it heavily; CSV doesn't.
+- **Prefer Parquet.** `fuji_results`, `fair_enough_results` and `fair_checker_results` hold the full response (~80 KB per DOI as JSON for F-UJI). Parquet compresses it heavily; CSV doesn't.
 - **Results are a snapshot of the live web.** The tool reads the repository's pages as they are at run time, so the same DOI can score differently on another day. `fuji_assessed_at` records when each DOI was assessed.
 - **Joining with the input:** every tool's output has `doi`, so join on it, e.g. in DuckDB: `SELECT * FROM 'datasets_latest.parquet' d JOIN 'data/fuji_results.parquet' f USING (doi)`.
 - **Adding a tool:**
@@ -190,3 +190,35 @@ Tests: `pytest scripts/data_analysis/tests`
 | `fair_enough_total` | number | `fair_enough_score` / `fair_enough_max` × 100 (`score_percent`); the headline FAIR score |
 | `fair_enough_results` | string | The full FAIR Enough response as JSON |
 | `fair_enough_error` | string | Empty on success, otherwise why the assessment failed |
+
+## FAIR-Checker (`--tool fair_checker`)
+
+> **Can't run while LOV is down (2026-10-22).** Every DOI, the reference included, returns HTTP 500, so the run stops at the baseline. Problems, options and a one-line check that LOV is back: [`tools/fair-checker-setup/README.md`](../../tools/fair-checker-setup/README.md#lov-outage-2026-10-22).
+
+- **API:** `GET http://127.0.0.1:5000/api/check/legacy/metrics_all?url=https://doi.org/<doi>` (override with the `FAIR_CHECKER_URL` environment variable; the same as `tools/fair-checker-setup/test-fair-checker.ps1`), with a 900 s timeout. No login. ~35–60 s per DOI.
+- **One request at a time.** FAIR-Checker 1.3.4 shares one object per metric between requests ([`app.py` L561–564](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/app.py#L561-L564)), so parallel requests mix up their results. `--workers` is lowered to 1.
+- **What it scores:** 12 metrics, each 0, 1 (weak) or 2 (strong). The API returns no total, and none is computed here. Each metric's recommendation and log are in `fair_checker_results`. Duplicates: I1 = F2A, I2 = F2B, R13 = F2B (same code). Other known issues: [`tools/fair-checker-setup/README.md`](../../tools/fair-checker-setup/README.md#known-limitations-kept-as-is).
+- **Metrics are mapped by position.** The API always returns them in the order below ([`FAIRMetricsFactory.py` L40–53](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/metrics/FAIRMetricsFactory.py#L40-L53)), but results from its cache (same URL within 60 s) come back with an empty `metric` name. A name that is present and doesn't match its position makes the row an error row.
+- **Reference DOI:** `10.5281/zenodo.8435696`, compared on all 12 metric columns (F1A…R13 = `2 2 1 1 2 2 1 1 0 2 2 1` in our reference result). Its harvested page is cached 10 min, so in a run shorter than that the reference check re-uses the same page and can't catch throttling.
+
+**Error rows** have only `doi` and `fair_checker_error` set. That happens on a non-200 status (including the 500 FAIR-Checker answers when any one metric fails, e.g. while LOV is down), a timeout, a connection error, a body that isn't JSON, a response that isn't a list of 12 metrics, or a metric name in the wrong position.
+
+### Columns: fair_checker
+
+| Column | Type | Meaning |
+|---|---|---|
+| `doi` | string | The DOI as read from the input |
+| `fair_checker_f1a_metric` | number | F1A "Unique IDs": 0 / 1 / 2 |
+| `fair_checker_f1b_metric` | number | F1B "Persistent IDs": 0 / 1 / 2 |
+| `fair_checker_f2a_metric` | number | F2A "Structured metadata": 0 / 1 / 2 |
+| `fair_checker_f2b_metric` | number | F2B "Shared vocabularies for metadata": 0 / 1 / 2. Needs LOV |
+| `fair_checker_a11_metric` | number | A1.1 "Open resolution protocol": 0 / 1 / 2 |
+| `fair_checker_a12_metric` | number | A1.2 "Authorisation procedure or access rights": 0 / 1 / 2 |
+| `fair_checker_i1_metric` | number | I1 "Machine readable format" (same code as F2A): 0 / 1 / 2 |
+| `fair_checker_i2_metric` | number | I2 "Use shared ontologies" (same code as F2B): 0 / 1 / 2 |
+| `fair_checker_i3_metric` | number | I3 "External links": 0 / 1 / 2 |
+| `fair_checker_r11_metric` | number | R1.1 "Metadata includes license": 0 / 1 / 2 |
+| `fair_checker_r12_metric` | number | R1.2 "Metadata includes provenance": 0 / 1 / 2 |
+| `fair_checker_r13_metric` | number | R1.3 "Community standards" (same code as F2B): 0 / 1 / 2 |
+| `fair_checker_results` | string | The full FAIR-Checker response (the list of 12 metrics) as JSON |
+| `fair_checker_error` | string | Empty on success, otherwise why the assessment failed |
