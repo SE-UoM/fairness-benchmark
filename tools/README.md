@@ -35,6 +35,8 @@ docker compose down      # stop all (data volumes are kept; add -v to delete the
 
 **Before the first run:** put a BioPortal API key in `fair-checker-setup/.env` (`BIOPORTAL_APIKEY=...`). Without it, FAIR-Checker's F2B, I2 and R13 always score 2. See [`fair-checker-setup/README.md`](fair-checker-setup/README.md).
 
+**LOV is down (since after 2026-10-20, checked 2026-10-22):** FAIR-Checker answers HTTP 500 for every DOI until it is back. Problems, options and how to check: [`fair-checker-setup/README.md`](fair-checker-setup/README.md#lov-outage-2026-10-22).
+
 **One tool only:** `cd <tool>-setup` and run its own `start.bat` / `start.sh`. Don't run a single tool and the full set at the same time (same container names); `tools/start.bat` stops per-tool stacks automatically, but not the other way round: run `docker compose down` here first.
 
 ## Same DOI in all four (Zenodo `10.5281/zenodo.8435696`, 2026-10-20)
