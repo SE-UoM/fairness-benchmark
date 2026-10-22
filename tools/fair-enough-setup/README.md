@@ -26,7 +26,7 @@ Stop: `docker compose down`. MongoDB data is kept in the `fair-enough-mongo-data
 |---|---|---|
 | [MaastrichtU-IDS/fair-enough](https://github.com/MaastrichtU-IDS/fair-enough) (API) | `0f16714` (2023-07-17, last commit) | No releases. Built with upstream's own `Dockerfile` and `poetry.lock`, unchanged |
 | [MaastrichtU-IDS/fair-enough-metrics](https://github.com/MaastrichtU-IDS/fair-enough-metrics) (tests) | `dad29ef` (2022-11-23, last commit) | No releases |
-| [fair-test](https://pypi.org/project/fair-test/0.1.4/) (test library) | `0.1.4` from PyPI (2023-01-13) | Latest release |
+| [fair-test](https://pypi.org/project/fair-test/0.1.4/) (test library) | `0.1.4` from PyPI (2023-01-13) | Latest release; one-line [log fix](#log-fix-fair-test) |
 | Dependencies of the tests service | as of **2023-06-30** | See "Differences from upstream" |
 | MongoDB | `5.0` | |
 
@@ -74,8 +74,19 @@ Prints FAIR Enough's own `score_percent`, F/A/I/R from the test-id prefixes (the
 | Where tests run | Collections point to `https://w3id.org/fair-enough/metrics/tests/...` (public servers) | `raise-local-data`: the same 22 tests, read from upstream's `fair-enough-data` in `app/db.py`, pointing to `http://tests:8000/tests/...` |
 | MongoDB | `mongo` (latest, 8.x) | `mongo:5.0`, the newest supported by the API's locked pymongo 3.12 / motor 2.5 |
 | API | Upstream `Dockerfile` + `poetry.lock` | Same, unchanged. Only `prestart.sh` is replaced (mounted) to also run `seed_collection.py` |
+| fair-test logs | `MetadataHarvester` declares `logs: FairTestLogger = FairTestLogger()`: one logger shared by every harvester in the process, and every test copies it into its result. Each response carries the logs of **all earlier evaluations** since the service started, other DOIs included | One line patched in the installed fair-test (`Dockerfile.tests`): `field(default_factory=FairTestLogger)`, so each harvester gets its own logger. See [Log fix](#log-fix-fair-test) |
 
-No change to FAIR Enough's code, tests or scoring.
+No change to FAIR Enough's tests or scoring. The only code change is the fair-test log fix below, which touches logs only.
+
+### Log fix (fair-test)
+
+**Why:** without it the tool cannot run over many DOIs. Measured 2026-10-22, the same Kaggle DOI three times in a row: the response grew 1.27 MB → 2.60 MB → 3.36 MB (~+1 MB per evaluation), and its logs contained lines about the Zenodo DOI evaluated earlier. After a few hundred DOIs every response would be hundreds of MB, and the tests service's memory grows with it.
+
+**What changed:** in `fair_test/metadata_harvester.py` (fair-test 0.1.4), `logs: FairTestLogger = FairTestLogger()` → `logs: FairTestLogger = field(default_factory=FairTestLogger)`. `MetadataHarvester` is a `@dataclass`, so the old default was one object created at import and shared; `default_factory` creates one per harvester. The build fails if the line is not found.
+
+**Effect on scores: none.** The logger only collects messages; no test reads it to decide a score. Checked 2026-10-22 before and after the fix: all 22 test scores identical for `10.34740/kaggle/ds/697352` (11/22, 50.0 %) and `10.5281/zenodo.8435696` (14/22, 63.64 %). After the fix every response stays the same size (~53 KB and ~100 KB) and mentions only its own DOI.
+
+**Upstream:** still the shared default in fair-test's `main` branch ([`metadata_harvester.py`](https://github.com/MaastrichtU-IDS/fair-test/blob/main/src/fair_test/metadata_harvester.py), checked 2026-10-22). `results/10.5281_zenodo.8435696.json` was saved before the fix, so its logs include other evaluations; its scores are unaffected.
 
 ## First test (Zenodo, `10.5281/zenodo.8435696`)
 
@@ -88,7 +99,7 @@ F-UJI: 88.46 %, FAIR-Checker: 70.83 %, FAIR EVA: 68.33 % for the same DOI.
 | Item | Effect |
 |---|---|
 | **i2-fair-vocabularies-known always errors** | The test downloads `https://lov.linkeddata.es/dataset/lov/api/v2/vocabulary/list`, which returns **404 (HTML)** as of 2026-10-20 (the whole LOV website and REST API return 404, only its SPARQL endpoint answers). The test does not handle it, the service returns HTTP 500, and FAIR Enough records `Error: Expecting value...` = **0 for every dataset**. Re-check before batch runs |
-| **f4-searchable passes for every DataCite DOI** | The test first looks the DOI up in the DataCite API and passes as soon as it is found; it never gets to the Google/Bing search. All Zenodo DOIs are in DataCite → f4 = 1 for the whole corpus. For other resources the test falls back to Google/Bing search, which needs API keys; we pass none (the [Bing Search API was retired on 2025-08-11](https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement)), so those always fail f4 |
+| **f4-searchable passes for every DataCite DOI that has a description** | The test first looks the DOI up in the DataCite API and passes as soon as it is found; it never gets to the Google/Bing search. All Zenodo DOIs are in DataCite → f4 = 1 for the whole corpus. But the test reads `descriptions[0]` without checking, so a DataCite record with an empty `descriptions` list fails with `list index out of range` and falls through to the search: e.g. Kaggle `10.34740/kaggle/ds/697352` (measured 2026-10-22) scores f4 = 0 although it is in DataCite. For other resources the test falls back to Google/Bing search, which needs API keys; we pass none (the [Bing Search API was retired on 2025-08-11](https://learn.microsoft.com/en-us/lifecycle/announcements/bing-search-api-retirement)), so those always fail f4 |
 | **Errors count as 0** | A test that fails to run is stored as the string `"Error: ..."` and counts as 0; `test-fair-enough.ps1` lists them separately |
 | **Binary tests** | Each test is 0/1, and a test that succeeds several times still scores 1 (extra successes are a "bonus" that is not counted) |
 | **No R1.1, R1.2, R1.3 tests** | The licence tests are tagged R1 |
@@ -129,4 +140,4 @@ Code links point to the pinned commits: API [`0f16714`](https://github.com/Maast
 | Score capped at 1 per test | `fair_test/fair_test_evaluation.py` `success()` in fair-test 0.1.4 (`if self.score >= 1: bonus`) |
 | i2-known downloads the LOV list without error handling | [`metrics/i2_fair_vocabularies_known.py` L27](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/i2_fair_vocabularies_known.py#L27) and [L60](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/i2_fair_vocabularies_known.py#L60) (`requests.get(lov_api).json()`) |
 | LOV REST API returns 404 | Measured by us (2026-10-20), from the PC and the container: `/api/v2/vocabulary/list`, `/api`, `/dataset/lov/` → 404 HTML; `/sparql` → 200 |
-| f4 passes when the DOI is in DataCite | [`metrics/f4_searchable.py` L48](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L48) (DataCite API) and [L92](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L92) (`eval.success`); Google/Bing keys at [L151](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L151), [L187](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L187) |
+| f4 passes when the DOI is in DataCite | [`metrics/f4_searchable.py` L48](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L48) (DataCite API) and [L92](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L92) (`eval.success`); `descriptions[0]` read unchecked at [L88](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L88); Google/Bing keys at [L151](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L151), [L187](https://github.com/MaastrichtU-IDS/fair-enough-metrics/blob/dad29ef1f99f5e01a76799d909e538565ae2ed4e/metrics/f4_searchable.py#L187) |
