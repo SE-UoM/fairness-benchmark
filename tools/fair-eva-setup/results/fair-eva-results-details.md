@@ -74,7 +74,7 @@ There is no separate pass/fail logic per indicator as in F-UJI: status is purely
 
 ### `[ERROR]` indicators
 
-If an indicator throws, its `name` becomes `[ERROR] - <indicator>` and `msg` becomes the exception text. `points` isn't reset, so it keeps the previous indicator's value ([rda.py L1487-L1555](../../fair-eva/fair_eva/api/rda.py#L1487-L1555)). Exclude these from totals. This run has none.
+The code meant for an indicator that throws would rename it `[ERROR] - <indicator>`, set `msg` to the exception text and keep the previous indicator's `points` ([rda.py L1487-L1555](../../fair-eva/fair_eva/api/rda.py#L1487-L1555)). In practice that code itself fails: it looks up `documents["paths"][e]` after `e` has been rebound to the exception, raises `KeyError`, and the whole request fails (checked 2026-10-23 by running `rda_all` with one indicator raising). So a response never contains `[ERROR]` indicators; a DOI with a failing indicator gets no result at all. This run has none.
 
 ## Indicator items: one per RDA indicator (41 here)
 

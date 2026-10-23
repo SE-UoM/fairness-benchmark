@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File test-fair-eva.ps1 -Doi 10.5281/zenodo.8
 powershell -ExecutionPolicy Bypass -File test-fair-eva.ps1 -Doi <doi> -Endpoint <other OAI-PMH base URL>
 ```
 
-Prints the weighted score overall and per F/A/I/R, i.e. Σ(points × weight) / Σweight with weights 20/15/10 from the API. FAIR EVA's API returns no totals itself. The script also counts indicators that returned `[ERROR]`; those are excluded, because their `points` value is copied from the previous indicator (FAIR EVA bug).
+Prints the weighted score overall and per F/A/I/R, i.e. Σ(points × weight) / Σweight with weights 20/15/10 from the API. FAIR EVA's API returns no totals itself. The script also counts indicators that returned `[ERROR]` and excludes them, because their `points` value would be the previous indicator's. In this version such an entry never actually appears: an indicator that throws fails the whole request (see [Known limitations](#known-limitations-kept-as-is)).
 
 ## Differences from upstream
 
@@ -109,6 +109,33 @@ Same value for every Zenodo record, so they add no variance between datasets. Re
 | A1-05D, R1.2-01M, R1.2-02M | 0 | Hard-coded in FAIR EVA's base class |
 | A2-01M | 50 | Hard-coded |
 | A1.2-01D, F4-01M | 100 | Hard-coded / always true once metadata is found |
+
+Also kept as-is: **an indicator that throws fails the whole request.** FAIR EVA's `except` branch for indicators reuses the loop variable name for the exception and then fails itself with `KeyError`, so instead of an `[ERROR]` entry the DOI gets no result (see Sources).
+
+And: **send requests one at a time.** Each request attaches its log collector to the plugin's shared logger ([`rda.py` L73–135](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/rda.py#L73-L135)), so simultaneous requests get each other's `evaluator_logs` (measured 2026-10-23 with two Zenodo DOIs: ~20 mentions of the other DOI in each response; none when run one after the other).
+
+## Kaggle and Hugging Face DOIs
+
+**FAIR EVA can't assess them with this setup.** Checked 2026-10-23 with `10.34740/kaggle/ds/697352` and `10.57967/hf/11054`. The analysis adapter exists but is not registered for this reason (see [`scripts/data_analysis/README.md`](../../scripts/data_analysis/README.md#fair-eva-adapter-only-not-registered)).
+
+**Why:** the oai_pmh plugin first fetches the record's Dublin Core metadata from the OAI-PMH endpoint in `api_endpoint`. Zenodo's endpoint (`https://zenodo.org/oai2d`) only has Zenodo records: every identifier form the plugin tries gets 422, the metadata stays empty, and FAIR EVA answers **HTTP 400** `Error while initiating oai_pmh plugin: Problem accessing (meta)data from repository <https://zenodo.org/oai2d>`. No indicator runs.
+
+**Other sources checked:**
+
+| Source | Result |
+|---|---|
+| Kaggle's own OAI-PMH | None: `https://www.kaggle.com/oai?verb=Identify` → 404; no documentation of one |
+| Hugging Face's own OAI-PMH | None: `https://huggingface.co/oai` is a user profile page. A [CLARIN forum thread](https://forum.clarin.eu/t/can-you-harvest-my-data-from-zenodo-dataverse-figshare-github-hugging-face/1490) says ML platforms like Hugging Face and Kaggle generally have no OAI-PMH endpoint (a forum post, not an official statement) |
+| Other FAIR EVA plugins | Only for specific repositories (Digital.CSIC, DSpace 7, EPOS, GBIF, AI4OS). `signposting` exists only in the unmaintained `plugins.old/`, and neither Kaggle's nor Hugging Face's landing page has Signposting links (no `Link` header, no `<link rel=…>`) |
+| FAIR EVA's endpoint discovery | `utils/smart_plugin.py` (web client only, not the API) looks the publisher up in the openarchives.org registry, which now returns an almost empty page |
+| **DataCite's OAI-PMH** (`https://oai.datacite.org/oai`) | **Has both**: `GetRecord` with `identifier=doi:<doi>` returns the Dublin Core record (Kaggle in set `KAGGLE`; HF with publisher "Hugging Face"). But FAIR EVA still fails, see below |
+
+**Why DataCite fails too:** the plugin tries five identifier forms in turn, and the third, `doi:<doi>`, is the one DataCite serves. The second, the bare DOI, makes DataCite answer HTTP 500 with an HTML page; the plugin parses every answer with `ET.fromstring` without a `try`, so it raises on that page and never reaches the third ([`plugin.py` L97–123](https://github.com/IFCA-Advanced-Computing/fair-eva-plugin-oai-pmh/blob/01e515a31c9e8b7972f389fb8eaa40b499d11994/fair_eva/plugin/oai_pmh/plugin.py#L97-L123)). Passing `doi:<doi>` as `id` doesn't help: the plugin normalizes it back to the bare DOI first (L71–76).
+
+**Options (not decided):**
+1. **DataCite + plugin fix:** `api_endpoint=https://oai.datacite.org/oai` and a patch so an identifier attempt whose answer isn't XML is skipped instead of aborting. Caveat: the metadata indicators then score DataCite's Dublin Core record, not Kaggle's/HF's own metadata (indicators that open the landing page or data files still follow the DOI). Needs testing on Kaggle, HF and the Zenodo reference.
+2. **Leave FAIR EVA out** for this corpus.
+
 ## Sources
 
 Code links point to the pinned commits: core [`dfdacbc`](https://github.com/IFCA-Advanced-Computing/FAIR_eva/tree/dfdacbc59d1b62259bb0893afc9bc6d862ac4430), plugin [`01e515a`](https://github.com/IFCA-Advanced-Computing/fair-eva-plugin-oai-pmh/tree/01e515a31c9e8b7972f389fb8eaa40b499d11994).
@@ -150,7 +177,8 @@ Code links point to the pinned commits: core [`dfdacbc`](https://github.com/IFCA
 | Weights 20 / 15 / 10 per indicator | `x-level` in [`fair_eva/fair-api.yaml`](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/fair-api.yaml#L112) |
 | FAIR EVA's own total = Σ(points × weight) / Σweight | `calcpoints` in [`scripts/fair-eva.py` L121–147](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/scripts/fair-eva.py#L121-L147) |
 | pass ≥ 75, indeterminate > 50 and < 75 | `test_status` in [`fair_eva/api/utils.py` L122](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/utils.py#L122) |
-| `[ERROR]` indicators keep the previous indicator's `points` | [`fair_eva/api/rda.py` L1493](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/rda.py#L1493) (`points` is not reset in the `except` branch) |
+| `[ERROR]` indicators would keep the previous indicator's `points` | [`fair_eva/api/rda.py` L1493](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/rda.py#L1493) (`points` is not reset in the `except` branch) |
+| An indicator that throws fails the whole request | The loop variable is `e` ([`rda.py` L1382](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/rda.py#L1382), `for e in documents["paths"]`) and the handler rebinds it (`except Exception as e`, [L1487](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/rda.py#L1487)), then reads `documents["paths"][e]["x-level"]` with the exception as key. Measured by us (2026-10-23): FAIR EVA's own `rda_all` with one indicator raising → `KeyError(RuntimeError(...))`, no `[ERROR]` entry |
 
 **Known limitations kept as-is**
 
