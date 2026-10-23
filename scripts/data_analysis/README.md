@@ -222,3 +222,107 @@ Tests: `pytest scripts/data_analysis/tests`
 | `fair_checker_r13_metric` | number | R1.3 "Community standards" (same code as F2B): 0 / 1 / 2 |
 | `fair_checker_results` | string | The full FAIR-Checker response (the list of 12 metrics) as JSON |
 | `fair_checker_error` | string | Empty on success, otherwise why the assessment failed |
+
+## FAIR EVA (adapter only, not registered)
+
+> **Not available as `--tool` yet.** The adapter ([`tools/fair_eva.py`](tools/fair_eva.py)) is written and tested but not registered in [`tools/__init__.py`](tools/__init__.py), because FAIR EVA can't assess this corpus: it reads a record's metadata over OAI-PMH, and neither Kaggle nor Hugging Face has an OAI-PMH endpoint. With Zenodo's endpoint every Kaggle/HF DOI fails with HTTP 400 (`Problem accessing (meta)data from repository`). Details and the one route found (DataCite's OAI-PMH endpoint, which needs a plugin fix): [`tools/fair-eva-setup/README.md`](../../tools/fair-eva-setup/README.md#kaggle-and-hugging-face-dois). To enable it: add `"fair_eva": FairEvaTool` to `TOOLS`.
+
+- **API:** `POST http://127.0.0.1:9090/v1.0/rda/rda_all` (override with `FAIR_EVA_URL`) with `{"id": "<doi>", "repo": "oai_pmh", "api_endpoint": "https://zenodo.org/oai2d", "lang": "en"}` (the same as `tools/fair-eva-setup/test-fair-eva.ps1`; override the OAI-PMH endpoint with `FAIR_EVA_OAI_ENDPOINT`), with a 900 s timeout. No login.
+- **What it scores:** 41 RDA indicators under `findable` (7), `accessible` (12), `interoperable` (12) and `reusable` (10), each with `earned` points (0–100) out of `total` (100). The API returns no total, and none is computed here. Each indicator's weight, status and messages are in `fair_eva_results`. Indicators with the same value for every record: [`tools/fair-eva-setup/README.md`](../../tools/fair-eva-setup/README.md#known-limitations-kept-as-is).
+- **`[ERROR]` indicators:** FAIR EVA's code would rename a failing indicator `[ERROR] - ...` and give it the previous indicator's points, so the adapter leaves both columns empty for it. In the pinned version this never happens: a failing indicator fails the whole request, which becomes an error row.
+- **Reference DOI:** `10.5281/zenodo.8435696`, compared on all 41 `_earned` columns.
+- **Concurrency:** One request at a time (`--workers` is lowered to 1). Each request attaches its log collector to the plugin's shared logger ([`rda.py` L73–135](https://github.com/IFCA-Advanced-Computing/FAIR_eva/blob/dfdacbc59d1b62259bb0893afc9bc6d862ac4430/fair_eva/api/rda.py#L73-L135)), so two simultaneous requests get each other's `evaluator_logs` (measured 2026-10-23: ~20 mentions of the other DOI in each). Whether scores are affected too couldn't be told that day: Zenodo was slow (4–7 min per DOI instead of ~34 s), and the data-file indicators (A1-03D, A1-04D, A1.1-01D, I1-01D) flipped between 0 and 100 even in runs one at a time. When that happens the reference check pauses the run, as intended.
+
+**Error rows** have only `doi` and `fair_eva_error` set. That happens on a non-200 status (400 when the OAI-PMH endpoint has no record for the DOI, 500 when any indicator fails), a timeout, a connection error, a body that isn't JSON, or a response missing any of the 41 indicators.
+
+### Columns: fair_eva
+
+`tests/test_fair_eva.py` checks this table, since the adapter isn't registered.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `doi` | string | The DOI as read from the input |
+| `fair_eva_findable_rda_f1_01d_earned` | number | RDA F1-01D: points earned, 0–100 |
+| `fair_eva_findable_rda_f1_01d_total` | number | RDA F1-01D: maximum points (100) |
+| `fair_eva_findable_rda_f1_01m_earned` | number | RDA F1-01M: points earned, 0–100 |
+| `fair_eva_findable_rda_f1_01m_total` | number | RDA F1-01M: maximum points (100) |
+| `fair_eva_findable_rda_f1_02d_earned` | number | RDA F1-02D: points earned, 0–100 |
+| `fair_eva_findable_rda_f1_02d_total` | number | RDA F1-02D: maximum points (100) |
+| `fair_eva_findable_rda_f1_02m_earned` | number | RDA F1-02M: points earned, 0–100 |
+| `fair_eva_findable_rda_f1_02m_total` | number | RDA F1-02M: maximum points (100) |
+| `fair_eva_findable_rda_f2_01m_earned` | number | RDA F2-01M: points earned, 0–100 |
+| `fair_eva_findable_rda_f2_01m_total` | number | RDA F2-01M: maximum points (100) |
+| `fair_eva_findable_rda_f3_01m_earned` | number | RDA F3-01M: points earned, 0–100 |
+| `fair_eva_findable_rda_f3_01m_total` | number | RDA F3-01M: maximum points (100) |
+| `fair_eva_findable_rda_f4_01m_earned` | number | RDA F4-01M: points earned, 0–100 |
+| `fair_eva_findable_rda_f4_01m_total` | number | RDA F4-01M: maximum points (100) |
+| `fair_eva_accessible_rda_a1_01m_earned` | number | RDA A1-01M: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_01m_total` | number | RDA A1-01M: maximum points (100) |
+| `fair_eva_accessible_rda_a1_02d_earned` | number | RDA A1-02D: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_02d_total` | number | RDA A1-02D: maximum points (100) |
+| `fair_eva_accessible_rda_a1_02m_earned` | number | RDA A1-02M: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_02m_total` | number | RDA A1-02M: maximum points (100) |
+| `fair_eva_accessible_rda_a1_03d_earned` | number | RDA A1-03D: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_03d_total` | number | RDA A1-03D: maximum points (100) |
+| `fair_eva_accessible_rda_a1_03m_earned` | number | RDA A1-03M: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_03m_total` | number | RDA A1-03M: maximum points (100) |
+| `fair_eva_accessible_rda_a1_04d_earned` | number | RDA A1-04D: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_04d_total` | number | RDA A1-04D: maximum points (100) |
+| `fair_eva_accessible_rda_a1_04m_earned` | number | RDA A1-04M: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_04m_total` | number | RDA A1-04M: maximum points (100) |
+| `fair_eva_accessible_rda_a1_05d_earned` | number | RDA A1-05D: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_05d_total` | number | RDA A1-05D: maximum points (100) |
+| `fair_eva_accessible_rda_a1_1_01d_earned` | number | RDA A1.1-01D: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_1_01d_total` | number | RDA A1.1-01D: maximum points (100) |
+| `fair_eva_accessible_rda_a1_1_01m_earned` | number | RDA A1.1-01M: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_1_01m_total` | number | RDA A1.1-01M: maximum points (100) |
+| `fair_eva_accessible_rda_a1_2_01d_earned` | number | RDA A1.2-01D: points earned, 0–100 |
+| `fair_eva_accessible_rda_a1_2_01d_total` | number | RDA A1.2-01D: maximum points (100) |
+| `fair_eva_accessible_rda_a2_01m_earned` | number | RDA A2-01M: points earned, 0–100 |
+| `fair_eva_accessible_rda_a2_01m_total` | number | RDA A2-01M: maximum points (100) |
+| `fair_eva_interoperable_rda_i1_01d_earned` | number | RDA I1-01D: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i1_01d_total` | number | RDA I1-01D: maximum points (100) |
+| `fair_eva_interoperable_rda_i1_01m_earned` | number | RDA I1-01M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i1_01m_total` | number | RDA I1-01M: maximum points (100) |
+| `fair_eva_interoperable_rda_i1_02d_earned` | number | RDA I1-02D: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i1_02d_total` | number | RDA I1-02D: maximum points (100) |
+| `fair_eva_interoperable_rda_i1_02m_earned` | number | RDA I1-02M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i1_02m_total` | number | RDA I1-02M: maximum points (100) |
+| `fair_eva_interoperable_rda_i2_01d_earned` | number | RDA I2-01D: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i2_01d_total` | number | RDA I2-01D: maximum points (100) |
+| `fair_eva_interoperable_rda_i2_01m_earned` | number | RDA I2-01M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i2_01m_total` | number | RDA I2-01M: maximum points (100) |
+| `fair_eva_interoperable_rda_i3_01d_earned` | number | RDA I3-01D: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i3_01d_total` | number | RDA I3-01D: maximum points (100) |
+| `fair_eva_interoperable_rda_i3_01m_earned` | number | RDA I3-01M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i3_01m_total` | number | RDA I3-01M: maximum points (100) |
+| `fair_eva_interoperable_rda_i3_02d_earned` | number | RDA I3-02D: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i3_02d_total` | number | RDA I3-02D: maximum points (100) |
+| `fair_eva_interoperable_rda_i3_02m_earned` | number | RDA I3-02M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i3_02m_total` | number | RDA I3-02M: maximum points (100) |
+| `fair_eva_interoperable_rda_i3_03m_earned` | number | RDA I3-03M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i3_03m_total` | number | RDA I3-03M: maximum points (100) |
+| `fair_eva_interoperable_rda_i3_04m_earned` | number | RDA I3-04M: points earned, 0–100 |
+| `fair_eva_interoperable_rda_i3_04m_total` | number | RDA I3-04M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_01m_earned` | number | RDA R1-01M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_01m_total` | number | RDA R1-01M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_1_01m_earned` | number | RDA R1.1-01M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_1_01m_total` | number | RDA R1.1-01M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_1_02m_earned` | number | RDA R1.1-02M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_1_02m_total` | number | RDA R1.1-02M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_1_03m_earned` | number | RDA R1.1-03M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_1_03m_total` | number | RDA R1.1-03M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_2_01m_earned` | number | RDA R1.2-01M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_2_01m_total` | number | RDA R1.2-01M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_2_02m_earned` | number | RDA R1.2-02M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_2_02m_total` | number | RDA R1.2-02M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_3_01d_earned` | number | RDA R1.3-01D: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_3_01d_total` | number | RDA R1.3-01D: maximum points (100) |
+| `fair_eva_reusable_rda_r1_3_01m_earned` | number | RDA R1.3-01M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_3_01m_total` | number | RDA R1.3-01M: maximum points (100) |
+| `fair_eva_reusable_rda_r1_3_02d_earned` | number | RDA R1.3-02D: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_3_02d_total` | number | RDA R1.3-02D: maximum points (100) |
+| `fair_eva_reusable_rda_r1_3_02m_earned` | number | RDA R1.3-02M: points earned, 0–100 |
+| `fair_eva_reusable_rda_r1_3_02m_total` | number | RDA R1.3-02M: maximum points (100) |
+| `fair_eva_results` | string | The full FAIR EVA response as JSON |
+| `fair_eva_error` | string | Empty on success, otherwise why the assessment failed |
