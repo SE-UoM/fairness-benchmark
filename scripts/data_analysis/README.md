@@ -21,6 +21,7 @@ python scripts/data_analysis/run_analysis.py --tool fuji `
 | `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)). Lowered automatically for tools that can't run in parallel (`fair_checker`: 1) |
 | `--batch-size` | 100 | DOIs per reference check and per saved part |
 | `--consolidate-only` | | Only merge saved parts into the output, assess nothing |
+| `--merge` | | Afterwards, run [`merge_results.py`](merge_results.py) with its defaults (see below) |
 
 **Progress.** A line is logged every 30 s while a batch runs, and after each saved batch:
 

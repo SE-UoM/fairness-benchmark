@@ -13,6 +13,7 @@ import logging
 import sys
 from pathlib import Path
 
+import merge_results
 import process
 from acquire import read_dois
 from save import ResultWriter
@@ -34,6 +35,8 @@ def main(argv=None):
     p.add_argument("--workers", type=int, default=8, help="assessments running at the same time")
     p.add_argument("--batch-size", type=int, default=100, help="DOIs per reference check and saved part")
     p.add_argument("--consolidate-only", action="store_true", help="only merge saved parts into the output")
+    p.add_argument("--merge", action="store_true",
+                   help="afterwards, run merge_results.py with its defaults (all tools -> data/all_results.csv)")
     args = p.parse_args(argv)
     if not args.consolidate_only and not args.input:
         p.error("--input is required unless --consolidate-only is given")
@@ -65,6 +68,8 @@ def main(argv=None):
     except (ValueError, RuntimeError) as e:  # bad input/output, missing credentials, lock present
         logger.error("%s", e)
         return 1
+    if args.merge:  # after the lock is released; also after a stop, like consolidate
+        status = merge_results.main([]) or status
     return status
 
 
