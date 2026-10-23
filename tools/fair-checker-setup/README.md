@@ -101,7 +101,7 @@ F-UJI: 88.46 %, FAIR EVA: 68.33 % for the same DOI.
 
 ## LOV outage (2026-10-22)
 
-**Status: open, no decision yet. FAIR-Checker is unchanged (option 1 below is what is in effect).**
+**Status: resolved 2026-10-23, FAIR-Checker unchanged (option 1).** LOV answers again. Its SPARQL endpoint moved to `https://lov.linkeddata.es/dataset/sparql`; the old URL FAIR-Checker calls redirects there (301), `requests` follows the redirect, and the answers are correct (`true` for `schema:Dataset`, `false` for an invented term). Checked the same day: the Zenodo reference scores `2 2 1 1 2 2 1 1 0 2 2 1`, identical to 2026-10-20, and `10.34740/kaggle/ds/697352` is assessed without error. Nothing was cached as "unreachable" during the outage (the connection errors were exceptions, which are not cached). The section stays because LOV can fail again.
 
 LOV ([Linked Open Vocabularies](https://lov.linkeddata.es/), one of the three registries F2B/I2/R13 query) is unreachable since some time after 2026-10-20. Measured 2026-10-22, from this PC, from the FAIR-Checker container and from an outside network: the TCP connection opens and the server drops it before TLS completes (`curl` exit 35, `SSLEOFError` in Python). The whole `linkeddata.es` domain and `oeg.fi.upm.es` (the Ontology Engineering Group at Universidad Politécnica de Madrid, who run LOV) fail the same way; `www.upm.es` answers. On 2026-10-20 LOV's website and REST API already returned 404 but its SPARQL endpoint, the one FAIR-Checker uses, answered 200 (see [`../fair-enough-setup/README.md`](../fair-enough-setup/README.md#known-limitations-kept-as-is)). No announcement found; the only report is GitHub issue [pyvandenbussche/lov#84](https://github.com/pyvandenbussche/lov/issues/84) ("LOV website is down", 2026-06-30, no answer).
 
@@ -124,10 +124,10 @@ If the connection error were caught and returned as `None` (what `ask_LOV`'s own
 | If LOV fails during a run | Affected DOIs get error rows (HTTP 500) and are retried on the next run; the reference check also fails and pauses the run | The reference's F2B/I2/R13 rise to 2, so the reference check discards the batch and pauses the run, but the `None` answers are already cached |
 | Code change | None | One `try/except` in the installed `metrics/util.py`, documented like the other changes |
 
-**Before a run**, check that LOV answers (should print `200`):
+**Before a run**, check that LOV answers (should print `200`; `-L` follows the redirect to the new endpoint):
 
 ```powershell
-curl.exe -s -o NUL -m 30 -w "%{http_code}`n" "https://lov.linkeddata.es/dataset/lov/sparql?query=ASK+%7B+%3Chttp%3A%2F%2Fschema.org%2FDataset%3E+%3Fp+%3Fo+%7D"
+curl.exe -s -L -o NUL -m 30 -w "%{http_code}`n" "https://lov.linkeddata.es/dataset/lov/sparql?query=ASK+%7B+%3Chttp%3A%2F%2Fschema.org%2FDataset%3E+%3Fp+%3Fo+%7D"
 ```
 
 ## Notes

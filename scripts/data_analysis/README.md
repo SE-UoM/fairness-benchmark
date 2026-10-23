@@ -193,7 +193,7 @@ Tests: `pytest scripts/data_analysis/tests`
 
 ## FAIR-Checker (`--tool fair_checker`)
 
-> **Can't run while LOV is down (2026-10-22).** Every DOI, the reference included, returns HTTP 500, so the run stops at the baseline. Problems, options and a one-line check that LOV is back: [`tools/fair-checker-setup/README.md`](../../tools/fair-checker-setup/README.md#lov-outage-2026-10-22).
+> **Needs LOV.** While LOV (one of the vocabulary registries F2B/I2/R13 query) is unreachable, FAIR-Checker answers HTTP 500 for every DOI, the reference included, so the run stops at the baseline. This happened on 2026-10-22 and was over on 2026-10-23. Details and a one-line check before a run: [`tools/fair-checker-setup/README.md`](../../tools/fair-checker-setup/README.md#lov-outage-2026-10-22).
 
 - **API:** `GET http://127.0.0.1:5000/api/check/legacy/metrics_all?url=https://doi.org/<doi>` (override with the `FAIR_CHECKER_URL` environment variable; the same as `tools/fair-checker-setup/test-fair-checker.ps1`), with a 900 s timeout. No login. ~35–60 s per DOI.
 - **One request at a time.** FAIR-Checker 1.3.4 shares one object per metric between requests ([`app.py` L561–564](https://github.com/IFB-ElixirFr/FAIR-checker/blob/b8868dbc9481cb6dbe349299f231f32ac7429acb/app.py#L561-L564)), so parallel requests mix up their results. `--workers` is lowered to 1.
