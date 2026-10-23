@@ -32,6 +32,25 @@ The speed and ETA cover the current run only, from its first DOI.
 
 **Resuming.** Run the same command again. DOIs that already have a result are skipped, and DOIs that only have an error row are assessed again. Each DOI ends up with exactly one row: the latest.
 
+## Merge all tools into one file
+
+`run_analysis.py` writes one file per tool. [`merge_results.py`](merge_results.py) joins them on `doi` into one CSV or Parquet file, one row per DOI:
+
+```powershell
+python scripts/data_analysis/merge_results.py --drop-json
+python scripts/data_analysis/merge_results.py fuji.parquet fair_enough.csv --output merged.parquet
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| input files | `data/<tool>_results.parquet` of every registered tool that has one | `.csv` or `.parquet` result files, in the column order wanted |
+| `--output` | `scripts/data_analysis/data/all_results.csv` | `.csv` or `.parquet`, picked by extension |
+| `--drop-json` | | Leave out the `<tool>_results` columns (the full responses, ~80 KB per DOI for F-UJI alone), which make a CSV of the whole corpus several GB |
+
+- **Full outer join:** a DOI assessed by only some tools still gets a row, with the other tools' columns empty. Rows are sorted by `doi`.
+- **No renaming needed:** every column except `doi` already carries its tool's prefix (F-UJI's `resolved_url` and `normalized_object_identifier` exist only there), so the merged file has the same column names as the per-tool files.
+- FAIR EVA isn't registered, so it's only included when its file is named.
+
 ## How it works
 
 The run has three stages, each its own module, plus one adapter per tool:
