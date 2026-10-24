@@ -29,7 +29,9 @@ fi
 
 # --- 2. .env ---------------------------------------------------------------
 if [ ! -f .env ]; then
-    pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+    # || true: head closes the pipe after 24 bytes, tr dies of SIGPIPE, and pipefail + set -e
+    # would end the script silently (seen on Linux)
+    pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)"
     printf 'FUJI_USER=raise\nFUJI_PASSWORD=%s\n' "$pw" > .env
     echo "[env] Created .env with a random password"
 fi

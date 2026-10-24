@@ -38,7 +38,9 @@ ensure_repo ../fair-enough-metrics "$TESTS_REPO" "$TESTS_SHA"
 
 # --- 2. .env ---------------------------------------------------------------
 if [ ! -f .env ]; then
-    pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
+    # || true: head closes the pipe after 32 bytes, tr dies of SIGPIPE, and pipefail + set -e
+    # would end the script silently (seen on Linux)
+    pw="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 || true)"
     printf 'SECRET_KEY=%s\n' "$pw" > .env
     echo "[env] Created .env with a random SECRET_KEY"
 fi
