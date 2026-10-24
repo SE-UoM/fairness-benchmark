@@ -7,7 +7,7 @@ Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)), `fair_enough` ([FAIR Enou
 ## Run
 
 ```powershell
-python scripts/data_analysis/run_analysis.py --tool fuji `
+python scripts/data_analysis/run_analysis.py --tool fuji --run pilot `
     --input scripts/data_acquisition/data/interim/datasets_latest.parquet --limit 1000
 ```
 
@@ -15,14 +15,15 @@ python scripts/data_analysis/run_analysis.py --tool fuji `
 |---|---|---|
 | `--tool` | required | Which tool to run (`fuji`, `fair_enough`, `fair_checker`) |
 | `--input` | required | `.csv` or `.parquet` file with the DOIs |
-| `--output` | `scripts/data_analysis/data/<tool>_results.parquet` (with `--shard K/N`: `<tool>_results_shardKofN.parquet`) | `.parquet` or `.csv`, picked by extension |
+| `--run` | required | Run name: results go to `scripts/data_analysis/data/<RUN>/<tool>.parquet` (with `--shard K/N`: `<tool>_shardKofN.parquet`). One folder per experiment keeps its tools, shards, logs and merged file together |
+| `--output` | the `--run` file | Another result file, `.parquet` or `.csv`, picked by extension |
 | `--doi-column` | `doi` | Column of `--input` holding the DOIs |
 | `--limit` | all | Only the first N DOIs of the input (of the shard, with `--shard`) |
 | `--shard` | all | `K/N`: only the K-th of N disjoint subsets of the input, K from 1 (see [Running on several machines](#running-on-several-machines)) |
 | `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)). Lowered automatically for tools that can't run in parallel (`fair_checker`: 1) |
 | `--batch-size` | 100 | DOIs per reference check and per saved part |
 | `--consolidate-only` | | Only merge saved parts into the output, assess nothing |
-| `--merge` | | Afterwards, run [`merge_results.py`](merge_results.py) with its defaults (see below) |
+| `--merge` | | Afterwards, run [`merge_results.py`](merge_results.py) on the run (see below) |
 
 **Progress.** A line is logged every 30 s while a batch runs, and after each saved batch:
 
@@ -39,14 +40,15 @@ The speed and ETA cover the current run only, from its first DOI.
 `run_analysis.py` writes one file per tool. [`merge_results.py`](merge_results.py) joins them on `doi` into one CSV or Parquet file, one row per DOI:
 
 ```powershell
-python scripts/data_analysis/merge_results.py --drop-json
+python scripts/data_analysis/merge_results.py --run pilot --drop-json
 python scripts/data_analysis/merge_results.py fuji.parquet fair_enough.csv --output merged.parquet
 ```
 
 | Option | Default | Meaning |
 |---|---|---|
-| input files | `data/<tool>_results.parquet` and `data/<tool>_results_shard*.parquet` of every registered tool that has them | `.csv` or `.parquet` result files, one per tool, in the column order wanted. A quoted glob (`"fuji_results_shard*.parquet"`) stacks one tool's shards |
-| `--output` | `scripts/data_analysis/data/all_results.csv` | `.csv` or `.parquet`, picked by extension |
+| `--run` | | Run folder under `scripts/data_analysis/data/`; required unless input files and `--output` are given |
+| input files | `data/<RUN>/<tool>.parquet` and `data/<RUN>/<tool>_shard*.parquet` of every registered tool that has them | `.csv` or `.parquet` result files, one per tool, in the column order wanted. A quoted glob (`"fuji_shard*.parquet"`) stacks one tool's shards |
+| `--output` | `scripts/data_analysis/data/<RUN>/all_results.csv` | `.csv` or `.parquet`, picked by extension |
 | `--drop-json` | | Leave out the `<tool>_results` columns (the full responses, ~80 KB per DOI for F-UJI alone), which make a CSV of the whole corpus several GB |
 
 - **Full outer join:** a DOI assessed by only some tools still gets a row, with the other tools' columns empty. Rows are sorted by `doi`.
@@ -61,12 +63,12 @@ Split the input into N disjoint shards and run one per machine (or per tool inst
 ```powershell
 # machine 1 of 4                                    # machine 2 of 4, and so on
 python scripts/data_analysis/run_analysis.py --tool fuji `
-    --input scripts/data_acquisition/data/zenodo_latest.csv --shard 1/4
+    --run zenodo --input scripts/data_acquisition/data/zenodo_latest.csv --shard 1/4
 ```
 
 - **Which DOIs:** a DOI is in shard K when `md5(doi) mod N = K - 1`. md5 gives the same answer on every machine and DuckDB version, so the shards never overlap, and together they cover the input. On `zenodo_latest.csv`, 4 shards hold 163,474–164,229 DOIs each.
-- **Each shard is its own run:** its own output (`<tool>_results_shardKofN.parquet`), lock and resume. Re-run the same command to resume a shard.
-- **Collecting:** copy every machine's shard files into `scripts/data_analysis/data/` and run `merge_results.py`; it stacks each tool's shards, then joins the tools.
+- **Each shard is its own run:** its own output (`data/<RUN>/<tool>_shardKofN.parquet`), lock and resume. Re-run the same command to resume a shard.
+- **Collecting:** copy every machine's shard files into `scripts/data_analysis/data/<RUN>/` and run `merge_results.py --run <RUN>`; it stacks each tool's shards, then joins the tools.
 - **Keep N fixed** for a whole analysis: shard 1/4 and shard 1/8 are different subsets.
 - **Remote limits are shared:** machines behind the same public IP share Zenodo's and DataCite's rate limits, so more shards there mean more throttled (discarded) batches, not more speed. More shards help where the tool itself is the bottleneck: FAIR-Checker and FAIR EVA handle one request per instance, so run several instances, each with its own shard and `FAIR_CHECKER_URL` / `FAIR_EVA_URL`.
 
@@ -118,7 +120,7 @@ Measured on 2026-10-21 with F-UJI. The same 50 DOIs (`--limit 50` of `datasets_l
 
 - **Prefer Parquet.** `fuji_results`, `fair_enough_results` and `fair_checker_results` hold the full response (~80 KB per DOI as JSON for F-UJI). Parquet compresses it heavily; CSV doesn't.
 - **Results are a snapshot of the live web.** The tool reads the repository's pages as they are at run time, so the same DOI can score differently on another day. `fuji_assessed_at` records when each DOI was assessed.
-- **Joining with the input:** every tool's output has `doi`, so join on it, e.g. in DuckDB: `SELECT * FROM 'datasets_latest.parquet' d JOIN 'data/fuji_results.parquet' f USING (doi)`.
+- **Joining with the input:** every tool's output has `doi`, so join on it, e.g. in DuckDB: `SELECT * FROM 'datasets_latest.parquet' d JOIN 'data/pilot/fuji.parquet' f USING (doi)`.
 - **Adding a tool:**
   1. Write `tools/<name>.py` implementing [`FairTool`](tools/base.py).
   2. Register it in [`tools/__init__.py`](tools/__init__.py).
