@@ -1,6 +1,6 @@
 """
 Keep one row per Kaggle and Hugging Face dataset: its latest version.
-Input: data/datasets_latest.parquet (never modified). Output: data/datasets_kaggle_hf_latest.parquet
+Input: data/interim/datasets_latest.parquet (never modified). Output: data/processed/datasets_kaggle_hf_latest.parquet
 Input and output may be .csv or .parquet (picked by extension):
     python scripts/data_acquisition/04_kaggle_hf_latest.py [INPUT] [OUTPUT] --contact you@example.org
 
@@ -8,11 +8,11 @@ Kaggle mints a DOI per dataset version and registers no version relations, so 03
 (one daily-updated dataset has 12,440). Kaggle's own link (kaggle.com/dsv/<id>, /ds/<id>) redirects
 to /datasets/<owner>/<slug>[/versions/<n>], which names the dataset and version exactly. Each link is
 requested once with GET without following the redirect (HEAD answers 404), at most --rate per second,
-and cached in data/kaggle_redirects.csv, so an interrupted run resumes. Per dataset the dataset DOI
+and cached in data/cache/kaggle_redirects.csv, so an interrupted run resumes. Per dataset the dataset DOI
 (/ds/, always the current version) is kept, else the highest version.
 Hugging Face URLs already name the repository (huggingface.co/datasets/<owner>/<name>), so its
 duplicates are collapsed offline, keeping the latest `registered`.
-Rows that can't be resolved (deleted datasets, unexpected redirects) go to data/kaggle_unresolved.csv.
+Rows that can't be resolved (deleted datasets, unexpected redirects) go to data/reports/kaggle_unresolved.csv.
 """
 
 import argparse
@@ -33,10 +33,10 @@ import requests
 
 # Anchored to this script so it runs from any cwd; paths given as arguments stay relative to the cwd
 DATA_DIR = Path(__file__).resolve().parent / "data"
-INPUT = (DATA_DIR / "datasets_latest.parquet").as_posix()
-OUTPUT = (DATA_DIR / "datasets_kaggle_hf_latest.parquet").as_posix()
-CACHE = DATA_DIR / "kaggle_redirects.csv"
-UNRESOLVED = DATA_DIR / "kaggle_unresolved.csv"
+INPUT = (DATA_DIR / "interim" / "datasets_latest.parquet").as_posix()
+OUTPUT = (DATA_DIR / "processed" / "datasets_kaggle_hf_latest.parquet").as_posix()
+CACHE = DATA_DIR / "cache" / "kaggle_redirects.csv"
+UNRESOLVED = DATA_DIR / "reports" / "kaggle_unresolved.csv"
 PLATFORMS = {"kaggle.kaggle": "kaggle", "kqag.vgbkgw": "huggingface"}
 
 DATASET_PATH = re.compile(r"^/datasets/([^/]+)/([^/]+?)(?:/versions/(\d+))?/?$")
@@ -236,6 +236,8 @@ def write(df, path):
 
 def run(input_path=INPUT, output_path=OUTPUT, contact=None, rate=3.0, workers=3, limit=None,
         cache_path=CACHE, unresolved_path=UNRESOLVED, resolve=None):
+    for p in (output_path, cache_path, unresolved_path):
+        Path(p).parent.mkdir(parents=True, exist_ok=True)
     rows = load_rows(input_path)
     columns = [c for c in rows.columns if c != "platform"]
     kaggle, hf = rows[rows["platform"] == "kaggle"], rows[rows["platform"] == "huggingface"]

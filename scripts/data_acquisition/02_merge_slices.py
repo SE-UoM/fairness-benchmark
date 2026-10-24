@@ -1,6 +1,6 @@
 """
-Merge the slice CSVs in data/slices/ into one new file, leaving every slice file untouched.
-Output: data/datasets_metadata_merged.parquet (or .csv if -o ends in .csv)
+Merge the slice CSVs in data/raw/slices/ into one new file, leaving every slice file untouched.
+Output: data/interim/datasets_metadata_merged.parquet (or .csv if -o ends in .csv)
 
 Usage:
     python scripts/data_acquisition/02_merge_slices.py                  # finished slices only (<SLICE>.csv[.gz])
@@ -26,8 +26,8 @@ import pyarrow.parquet as pq
 
 # Anchored to this script so it runs from any cwd; -o paths stay relative to the cwd
 DATA_DIR = Path(__file__).resolve().parent / "data"
-SLICE_DIR = DATA_DIR / "slices"
-OUTPUT = DATA_DIR / "datasets_metadata_merged.parquet"
+SLICE_DIR = DATA_DIR / "raw" / "slices"
+OUTPUT = DATA_DIR / "interim" / "datasets_metadata_merged.parquet"
 BATCH_BYTES = 100e6  # slice bytes on disk per read batch (gzip ~11x, so ~1 GB of text in flight)
 
 ap = argparse.ArgumentParser()
@@ -85,6 +85,7 @@ for p in used:
 if cur:
     batches.append(cur)
 
+OUTPUT.parent.mkdir(parents=True, exist_ok=True)
 tmp = OUTPUT.with_name(OUTPUT.name + ".tmp")
 con = duckdb.connect()
 con.execute("SET enable_progress_bar = false")

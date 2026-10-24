@@ -1,20 +1,19 @@
 """
-Fetch all dataset metadata from DataCite and save as CSV.
-Output: data/datasets_metadata.csv
+Fetch all dataset metadata from DataCite into per-slice CSVs.
+Output: data/raw/slices/<SLICE>.csv (merge them with 02_merge_slices.py)
 
 Cursor paging is sequential per query, so the work is split into many independent slices
 by DOI creation date (`created:[a TO b}`), each with its own cursor, so many workers run at once.
 The slice plan is built once by bisecting date ranges until each holds <= MAX_SLICE rows,
-then saved to data/slices/plan.json so every resumed run uses the exact same slices.
+then saved to data/raw/slices/plan.json so every resumed run uses the exact same slices.
 The plan is a snapshot: DOIs created on or after the plan date are not fetched.
 
-Resumable at page level: each page is appended to data/slices/<SLICE>.part.csv and the cursor
-saved to data/slices/<SLICE>.state.json, so Ctrl+C or a crash loses at most the page in flight.
-A finished slice becomes data/slices/<SLICE>.csv; once every slice is done they are merged and deleted.
-Delete data/slices/ to start over with a fresh plan.
+Resumable at page level: each page is appended to data/raw/slices/<SLICE>.part.csv and the cursor
+saved to data/raw/slices/<SLICE>.state.json, so Ctrl+C or a crash loses at most the page in flight.
+A finished slice becomes data/raw/slices/<SLICE>.csv. Delete data/raw/slices/ to start over with a fresh plan.
 
 Version links (IsVersionOf / IsPreviousVersionOf / IsNewVersionOf) are kept per row so
-02_dedupe_versions.py can group versions of one dataset; all other relation types are dropped.
+03_dedupe_versions.py can group versions of one dataset; all other relation types are dropped.
 """
 
 import requests
@@ -65,9 +64,8 @@ def pace():
     time.sleep(slot - now)
 
 DATA_DIR = Path(__file__).resolve().parent / "data"  # anchored to this script so it runs from any cwd
-SLICE_DIR = DATA_DIR / "slices"
+SLICE_DIR = DATA_DIR / "raw" / "slices"
 PLAN = SLICE_DIR / "plan.json"
-OUTPUT = DATA_DIR / "datasets_metadata.csv"
 FIELDNAMES = ["doi", "url", "title", "year", "publisher", "client_id",
               "version", "registered", "is_version_of", "is_previous_version_of", "is_new_version_of"]
 PAGE_SIZE = 1000
@@ -158,7 +156,7 @@ def build_plan():
     # at a boundary) would be off by far more than 0.001%.
     got = sum(l["rows"] for l in leaves)
     if abs(got - expected) > expected * 1e-5:
-        raise RuntimeError(f"Slice counts sum to {got}, expected {expected}; slicing is off. Re-run, or delete data/slices/.")
+        raise RuntimeError(f"Slice counts sum to {got}, expected {expected}; slicing is off. Re-run, or delete data/raw/slices/.")
     if got != expected:
         logger.warning(f"Slice counts sum to {got}, expected {expected}: live data drift during planning, continuing")
     SLICE_DIR.mkdir(parents=True, exist_ok=True)
@@ -347,7 +345,7 @@ def fetch_slice(sl, total_expected):
 
 logger.info("Starting fetch...")
 start_time = time.time()
-DATA_DIR.mkdir(exist_ok=True)
+SLICE_DIR.mkdir(parents=True, exist_ok=True)
 
 if PLAN.exists():
     plan = json.loads(PLAN.read_text())
@@ -397,24 +395,4 @@ if not ok:
     logger.error(f"{len(failed)} slice(s) failed {failed[:5]}...; progress kept. Re-run to resume.")
     raise SystemExit(1)
 
-# Merge: stream every slice checkpoint into a temp master file, atomically swap it in,
-# and only then remove the checkpoints. A crash or error (e.g. the CSV is open in Excel)
-# at any point before the swap leaves the old master and every checkpoint untouched.
-logger.info("Merging slice files...")
-total_rows = 0
-tmp_output = OUTPUT.with_suffix(".csv.tmp")
-with open(tmp_output, "w", newline="", encoding="utf-8") as out:
-    w = csv.DictWriter(out, fieldnames=FIELDNAMES)
-    w.writeheader()
-    for sl in plan:
-        with open(done_file(sl["name"]), newline="", encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                w.writerow(row)
-                total_rows += 1
-os.replace(tmp_output, OUTPUT)
-for sl in plan:
-    done_file(sl["name"]).unlink()
-    state_file(sl["name"]).unlink(missing_ok=True)  # left behind if a crash hit between promote and unlink
-PLAN.unlink()  # next run plans afresh
-
-logger.info(f"✓ Done: wrote {total_rows} rows to {OUTPUT}")
+logger.info(f"✓ Done: all {len(plan)} slices in {SLICE_DIR}; merge them with 02_merge_slices.py")

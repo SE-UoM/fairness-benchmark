@@ -1,6 +1,6 @@
 """
 Collapse multiple versions of the same dataset to the latest one.
-Input: data/datasets_metadata.csv (never modified). Output: data/datasets_latest.csv
+Input: data/interim/datasets_metadata_merged.parquet (never modified). Output: data/interim/datasets_latest.parquet
 Input and output may be .csv or .parquet (picked by extension):
     python scripts/data_acquisition/03_dedupe_versions.py [INPUT] [OUTPUT]
 
@@ -25,8 +25,8 @@ import pandas as pd
 
 # Anchored to this script so it runs from any cwd; paths given as arguments stay relative to the cwd
 DATA_DIR = Path(__file__).resolve().parent / "data"
-INPUT = (DATA_DIR / "datasets_metadata.csv").as_posix()
-OUTPUT = (DATA_DIR / "datasets_latest.csv").as_posix()
+INPUT = (DATA_DIR / "interim" / "datasets_metadata_merged.parquet").as_posix()
+OUTPUT = (DATA_DIR / "interim" / "datasets_latest.parquet").as_posix()
 # ponytail: fixed cap that fits a 32 GB machine with other apps open; raise it on a bigger box for speed
 MEMORY_LIMIT = os.environ.get("DEDUPE_MEMORY_LIMIT", "8GB")
 FIELDNAMES = ["doi", "url", "title", "year", "publisher", "client_id",
@@ -129,6 +129,7 @@ def _dedupe(con, input_path, output_path):
         SELECT rid, group_id, n_versions FROM ranked WHERE rn = 1""")
     n_out = con.execute("SELECT count(*) FROM winners").fetchone()[0]
     logger.info(f"Writing {n_out:,} latest versions to {output_path}")
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     cols = ", ".join([f"r.{c}" for c in FIELDNAMES] + ["w.group_id", "w.n_versions"])
     # ponytail: unordered output (a final ORDER BY doi re-sorted all wide rows); sort in queries if needed
     con.execute(f"COPY (SELECT {cols} FROM winners w JOIN rows r ON r.rowid = w.rid) TO '{output_path}' "

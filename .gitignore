@@ -7,15 +7,15 @@ __pycache__/
 
 # Secrets
 .env
-scripts/data_acquisition/data/slices/*.csv
+scripts/data_acquisition/data/raw/slices/*.csv
 
 # Merge outputs and temp files (large, regenerable)
 *.tmp
 *.parquet
 data/my_merge.csv
 # Kaggle redirect cache and unresolved list (scripts/data_acquisition/04_kaggle_hf_latest.py)
-scripts/data_acquisition/data/kaggle_redirects.csv
-scripts/data_acquisition/data/kaggle_unresolved.csv
+scripts/data_acquisition/data/cache/
+scripts/data_acquisition/data/reports/
 # Analysis outputs (scripts/data_analysis/run_analysis.py)
 scripts/data_analysis/data/
 
