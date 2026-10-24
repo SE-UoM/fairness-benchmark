@@ -15,9 +15,10 @@ python scripts/data_analysis/run_analysis.py --tool fuji `
 |---|---|---|
 | `--tool` | required | Which tool to run (`fuji`, `fair_enough`, `fair_checker`) |
 | `--input` | required | `.csv` or `.parquet` file with the DOIs |
-| `--output` | `scripts/data_analysis/data/<tool>_results.parquet` | `.parquet` or `.csv`, picked by extension |
+| `--output` | `scripts/data_analysis/data/<tool>_results.parquet` (with `--shard K/N`: `<tool>_results_shardKofN.parquet`) | `.parquet` or `.csv`, picked by extension |
 | `--doi-column` | `doi` | Column of `--input` holding the DOIs |
-| `--limit` | all | Only the first N DOIs of the input |
+| `--limit` | all | Only the first N DOIs of the input (of the shard, with `--shard`) |
+| `--shard` | all | `K/N`: only the K-th of N disjoint subsets of the input, K from 1 (see [Running on several machines](#running-on-several-machines)) |
 | `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)). Lowered automatically for tools that can't run in parallel (`fair_checker`: 1) |
 | `--batch-size` | 100 | DOIs per reference check and per saved part |
 | `--consolidate-only` | | Only merge saved parts into the output, assess nothing |
@@ -44,13 +45,30 @@ python scripts/data_analysis/merge_results.py fuji.parquet fair_enough.csv --out
 
 | Option | Default | Meaning |
 |---|---|---|
-| input files | `data/<tool>_results.parquet` of every registered tool that has one | `.csv` or `.parquet` result files, in the column order wanted |
+| input files | `data/<tool>_results.parquet` and `data/<tool>_results_shard*.parquet` of every registered tool that has them | `.csv` or `.parquet` result files, one per tool, in the column order wanted. A quoted glob (`"fuji_results_shard*.parquet"`) stacks one tool's shards |
 | `--output` | `scripts/data_analysis/data/all_results.csv` | `.csv` or `.parquet`, picked by extension |
 | `--drop-json` | | Leave out the `<tool>_results` columns (the full responses, ~80 KB per DOI for F-UJI alone), which make a CSV of the whole corpus several GB |
 
 - **Full outer join:** a DOI assessed by only some tools still gets a row, with the other tools' columns empty. Rows are sorted by `doi`.
 - **No renaming needed:** every column except `doi` already carries its tool's prefix (F-UJI's `resolved_url` and `normalized_object_identifier` exist only there), so the merged file has the same column names as the per-tool files.
+- **Shards are stacked first:** a tool's shard files become one table before the join. A DOI found in two files of the same tool (e.g. a full run and its shards both given) stops the merge, since the join would duplicate it.
 - FAIR EVA isn't registered, so it's only included when its file is named.
+
+## Running on several machines
+
+Split the input into N disjoint shards and run one per machine (or per tool instance), each with the same input file:
+
+```powershell
+# machine 1 of 4                                    # machine 2 of 4, and so on
+python scripts/data_analysis/run_analysis.py --tool fuji `
+    --input scripts/data_acquisition/data/zenodo_latest.csv --shard 1/4
+```
+
+- **Which DOIs:** a DOI is in shard K when `md5(doi) mod N = K - 1`. md5 gives the same answer on every machine and DuckDB version, so the shards never overlap, and together they cover the input. On `zenodo_latest.csv`, 4 shards hold 163,474–164,229 DOIs each.
+- **Each shard is its own run:** its own output (`<tool>_results_shardKofN.parquet`), lock and resume. Re-run the same command to resume a shard.
+- **Collecting:** copy every machine's shard files into `scripts/data_analysis/data/` and run `merge_results.py`; it stacks each tool's shards, then joins the tools.
+- **Keep N fixed** for a whole analysis: shard 1/4 and shard 1/8 are different subsets.
+- **Remote limits are shared:** machines behind the same public IP share Zenodo's and DataCite's rate limits, so more shards there mean more throttled (discarded) batches, not more speed. More shards help where the tool itself is the bottleneck: FAIR-Checker and FAIR EVA handle one request per instance, so run several instances, each with its own shard and `FAIR_CHECKER_URL` / `FAIR_EVA_URL`.
 
 ## How it works
 

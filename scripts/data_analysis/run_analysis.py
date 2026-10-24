@@ -25,6 +25,17 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 
+def shard_arg(value):
+    """"K/N" -> (K, N) with 1 <= K <= N."""
+    try:
+        k, n = map(int, value.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected K/N, e.g. 1/4, got {value!r}") from None
+    if not 1 <= k <= n:
+        raise argparse.ArgumentTypeError(f"need 1 <= K <= N, got {value!r}")
+    return k, n
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tool", required=True, choices=TOOLS)
@@ -32,6 +43,8 @@ def main(argv=None):
     p.add_argument("--output", help="default: scripts/data_analysis/data/<tool>_results.parquet")
     p.add_argument("--doi-column", default="doi")
     p.add_argument("--limit", type=int, help="only the first N DOIs of the input")
+    p.add_argument("--shard", type=shard_arg, metavar="K/N",
+                   help="only the K-th of N disjoint subsets of the input (K from 1), e.g. one per machine")
     p.add_argument("--workers", type=int, default=8, help="assessments running at the same time")
     p.add_argument("--batch-size", type=int, default=100, help="DOIs per reference check and saved part")
     p.add_argument("--consolidate-only", action="store_true", help="only merge saved parts into the output")
@@ -47,14 +60,16 @@ def main(argv=None):
         logger.info("%s handles at most %d request(s) at a time: --workers %d -> %d",
                     tool_cls.name, max_workers, args.workers, max_workers)
         args.workers = max_workers
-    output = Path(args.output) if args.output else DATA_DIR / f"{tool_cls.name}_results.parquet"
+    shard = f"_shard{args.shard[0]}of{args.shard[1]}" if args.shard else ""
+    output = Path(args.output) if args.output else DATA_DIR / f"{tool_cls.name}_results{shard}.parquet"
     status = 0
     try:
         # Created before the lock and the DOI scan, so missing credentials fail fast
         tool = None if args.consolidate_only else tool_cls()
         with ResultWriter(output, tool_cls) as writer:
             if tool is not None:
-                dois = read_dois(args.input, args.doi_column, args.limit, exclude=writer.done_dois())
+                dois = read_dois(args.input, args.doi_column, args.limit, exclude=writer.done_dois(),
+                                 shard=args.shard)
                 logger.info("%d DOIs to assess with %s -> %s", len(dois), tool.name, output)
                 try:
                     process.run(tool, dois, args.workers, args.batch_size, writer.write_batch)
