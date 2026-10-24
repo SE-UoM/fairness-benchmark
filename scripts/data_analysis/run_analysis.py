@@ -2,7 +2,7 @@
 Assess DOIs with a FAIR tool and save one row per DOI: acquire (read DOIs) -> process (run the
 tool) -> save (CSV or Parquet). See scripts/data_analysis/README.md.
 
-    python scripts/data_analysis/run_analysis.py --tool fuji \
+    python scripts/data_analysis/run_analysis.py --tool fuji --run pilot \
         --input scripts/data_acquisition/data/interim/datasets_latest.parquet --limit 1000
 
 Re-running the same command resumes: DOIs with a saved result are skipped, failed ones retried.
@@ -40,7 +40,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tool", required=True, choices=TOOLS)
     p.add_argument("--input", help=".csv or .parquet file with DOIs (not needed with --consolidate-only)")
-    p.add_argument("--output", help="default: scripts/data_analysis/data/<tool>_results.parquet")
+    p.add_argument("--run", help="run name: results go to scripts/data_analysis/data/<RUN>/<tool>.parquet")
+    p.add_argument("--output", help="result file instead of the --run default")
     p.add_argument("--doi-column", default="doi")
     p.add_argument("--limit", type=int, help="only the first N DOIs of the input")
     p.add_argument("--shard", type=shard_arg, metavar="K/N",
@@ -49,10 +50,12 @@ def main(argv=None):
     p.add_argument("--batch-size", type=int, default=100, help="DOIs per reference check and saved part")
     p.add_argument("--consolidate-only", action="store_true", help="only merge saved parts into the output")
     p.add_argument("--merge", action="store_true",
-                   help="afterwards, run merge_results.py with its defaults (all tools -> data/all_results.csv)")
+                   help="afterwards, run merge_results.py on the run (all tools -> data/<RUN>/all_results.csv)")
     args = p.parse_args(argv)
     if not args.consolidate_only and not args.input:
         p.error("--input is required unless --consolidate-only is given")
+    if not args.run and (args.merge or not args.output):
+        p.error("--run is required (unless --output is given without --merge)")
 
     tool_cls = TOOLS[args.tool]
     max_workers = getattr(tool_cls, "max_workers", None)
@@ -61,7 +64,7 @@ def main(argv=None):
                     tool_cls.name, max_workers, args.workers, max_workers)
         args.workers = max_workers
     shard = f"_shard{args.shard[0]}of{args.shard[1]}" if args.shard else ""
-    output = Path(args.output) if args.output else DATA_DIR / f"{tool_cls.name}_results{shard}.parquet"
+    output = Path(args.output) if args.output else DATA_DIR / args.run / f"{tool_cls.name}{shard}.parquet"
     status = 0
     try:
         # Created before the lock and the DOI scan, so missing credentials fail fast
@@ -84,7 +87,7 @@ def main(argv=None):
         logger.error("%s", e)
         return 1
     if args.merge:  # after the lock is released; also after a stop, like consolidate
-        status = merge_results.main([]) or status
+        status = merge_results.main(["--run", args.run]) or status
     return status
 
 

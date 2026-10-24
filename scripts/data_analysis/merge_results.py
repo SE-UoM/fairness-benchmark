@@ -2,12 +2,12 @@
 Merge the per-tool result files of run_analysis.py into one CSV or Parquet file, one row per DOI.
 See scripts/data_analysis/README.md.
 
-    python scripts/data_analysis/merge_results.py --drop-json
+    python scripts/data_analysis/merge_results.py --run pilot --drop-json
     python scripts/data_analysis/merge_results.py a.parquet b.csv --output merged.parquet
-    python scripts/data_analysis/merge_results.py "fuji_results_shard*.parquet" fair_enough.parquet
+    python scripts/data_analysis/merge_results.py "fuji_shard*.parquet" fair_enough.parquet --output all.csv
 
-Without input files, takes data/<tool>_results.parquet and data/<tool>_results_shard*.parquet
-(stacked) of every registered tool that has them.
+With --run and no input files, takes data/<RUN>/<tool>.parquet and data/<RUN>/<tool>_shard*.parquet
+(stacked) of every registered tool that has them, and writes data/<RUN>/all_results.csv.
 """
 
 import argparse
@@ -74,25 +74,29 @@ def merge(inputs, output, drop_json=False):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("inputs", nargs="*", help="result files (.csv or .parquet), one per tool; a quoted glob "
-                                             "stacks a tool's shards. Default: every data/<tool>_results"
-                                             ".parquet and data/<tool>_results_shard*.parquet of a registered tool")
-    p.add_argument("--output", default=str(DATA_DIR / "all_results.csv"),
-                   help=".csv or .parquet; default: scripts/data_analysis/data/all_results.csv")
+                                             "stacks a tool's shards. Default: every data/<RUN>/<tool>"
+                                             ".parquet and data/<RUN>/<tool>_shard*.parquet of a registered tool")
+    p.add_argument("--run", help="run folder name under scripts/data_analysis/data/")
+    p.add_argument("--output", help=".csv or .parquet; default: scripts/data_analysis/data/<RUN>/all_results.csv")
     p.add_argument("--drop-json", action="store_true", help="leave out the <tool>_results JSON columns")
     args = p.parse_args(argv)
+    if not args.run and not (args.inputs and args.output):
+        p.error("--run is required (unless input files and --output are given)")
+    run_dir = DATA_DIR / (args.run or "")
+    output = args.output or run_dir / "all_results.csv"
     # per tool: its single-run file and its shard files (run_analysis.py --shard), stacked
-    found = ([*DATA_DIR.glob(f"{n}_results.parquet"), *sorted(DATA_DIR.glob(f"{n}_results_shard*.parquet"))]
+    found = ([*run_dir.glob(f"{n}.parquet"), *sorted(run_dir.glob(f"{n}_shard*.parquet"))]
              for n in TOOLS)
     inputs = args.inputs or [files for files in found if files]
     if not inputs:
-        logger.error("no result files found in %s; run run_analysis.py first or name the files", DATA_DIR)
+        logger.error("no result files found in %s; run run_analysis.py first or name the files", run_dir)
         return 1
     try:
-        rows, ncols = merge(inputs, args.output, args.drop_json)
+        rows, ncols = merge(inputs, output, args.drop_json)
     except (ValueError, duckdb.Error) as e:
         logger.error("%s", e)
         return 1
-    logger.info("merged %d tool(s) into %s: %d DOIs, %d columns", len(inputs), args.output, rows, ncols)
+    logger.info("merged %d tool(s) into %s: %d DOIs, %d columns", len(inputs), output, rows, ncols)
     return 0
 
 
