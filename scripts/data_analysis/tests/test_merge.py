@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+import merge_results
 from merge_results import merge
 
 
@@ -47,3 +48,17 @@ def test_overlapping_files_of_one_tool_are_rejected(tmp_path):
         pd.DataFrame({"doi": ["1"], "a_score": [10.0]}).to_parquet(f, index=False)
     with pytest.raises(ValueError, match="DOI 1 appears more than once"):
         merge([[full, shard]], tmp_path / "all.csv")
+
+
+def test_run_folder_defaults(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge_results, "DATA_DIR", tmp_path)
+    run = tmp_path / "pilot"
+    run.mkdir()
+    pd.DataFrame({"doi": ["1"], "fuji_score": [1.0]}).to_parquet(run / "fuji_shard1of2.parquet", index=False)
+    pd.DataFrame({"doi": ["2"], "fuji_score": [2.0]}).to_parquet(run / "fuji_shard2of2.parquet", index=False)
+    pd.DataFrame({"doi": ["1"], "fair_enough_score": [3.0]}).to_parquet(run / "fair_enough.parquet", index=False)
+    assert merge_results.main(["--run", "pilot"]) == 0
+    df = pd.read_csv(run / "all_results.csv", dtype={"doi": str})
+    assert list(df.doi) == ["1", "2"] and {"fuji_score", "fair_enough_score"} <= set(df.columns)
+    with pytest.raises(SystemExit):  # no run and no explicit inputs + output
+        merge_results.main([])
