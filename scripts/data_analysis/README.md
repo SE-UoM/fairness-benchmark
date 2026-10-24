@@ -8,7 +8,7 @@ Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)), `fair_enough` ([FAIR Enou
 
 ```powershell
 python scripts/data_analysis/run_analysis.py --tool fuji `
-    --input scripts/data_acquisition/data/datasets_latest.parquet --limit 1000
+    --input scripts/data_acquisition/data/interim/datasets_latest.parquet --limit 1000
 ```
 
 | Option | Default | Meaning |

@@ -3,7 +3,7 @@ Assess DOIs with a FAIR tool and save one row per DOI: acquire (read DOIs) -> pr
 tool) -> save (CSV or Parquet). See scripts/data_analysis/README.md.
 
     python scripts/data_analysis/run_analysis.py --tool fuji \
-        --input scripts/data_acquisition/data/datasets_latest.parquet --limit 1000
+        --input scripts/data_acquisition/data/interim/datasets_latest.parquet --limit 1000
 
 Re-running the same command resumes: DOIs with a saved result are skipped, failed ones retried.
 """
