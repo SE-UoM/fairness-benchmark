@@ -2,7 +2,7 @@
 
 Reads DOIs from a CSV or Parquet file, assesses each one with a FAIR tool running locally (`tools/*-setup`), and saves one row per DOI to a CSV or Parquet file.
 
-Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)), `fair_enough` ([FAIR Enough](#fair-enough---tool-fair_enough)) and `fair_checker` ([FAIR-Checker](#fair-checker---tool-fair_checker)). The tool must be running first; see [`tools/README.md`](../../tools/README.md).
+Tools available: `fuji` ([F-UJI](#f-uji---tool-fuji)), `fair_enough` ([FAIR Enough](#fair-enough---tool-fair_enough)), `fair_checker` ([FAIR-Checker](#fair-checker---tool-fair_checker)) and `fair_eva` ([FAIR EVA](#fair-eva---tool-fair_eva)). The tool must be running first; see [`tools/README.md`](../../tools/README.md).
 
 ## Run
 
@@ -13,14 +13,14 @@ python scripts/data_analysis/run_analysis.py --tool fuji --run pilot `
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--tool` | required | Which tool(s) to run (`fuji`, `fair_enough`, `fair_checker`), or `all` (see [All tools in one run](#all-tools-in-one-run)) |
+| `--tool` | required | Which tool(s) to run (`fuji`, `fair_enough`, `fair_checker`, `fair_eva`), or `all` (see [All tools in one run](#all-tools-in-one-run)) |
 | `--input` | required | `.csv` or `.parquet` file with the DOIs |
 | `--run` | required | Run name: results go to `scripts/data_analysis/data/<RUN>/<tool>.parquet` (with `--shard K/N`: `<tool>_shardKofN.parquet`). One folder per experiment keeps its tools, shards, logs and merged file together |
 | `--output` | the `--run` file | Another result file, `.parquet` or `.csv`, picked by extension |
 | `--doi-column` | `doi` | Column of `--input` holding the DOIs |
 | `--limit` | all | Only the first N DOIs of the input (of the shard, with `--shard`) |
 | `--shard` | all | `K/N`: only the K-th of N disjoint subsets of the input, K from 1 (see [Running on several machines](#running-on-several-machines)) |
-| `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)). Lowered automatically for tools that can't run in parallel (`fair_checker`: 1) |
+| `--workers` | 8 | Assessments running at the same time (see [Choosing `--workers`](#choosing---workers)). Lowered automatically for tools that can't run in parallel (`fair_checker`, `fair_eva`: 1) |
 | `--batch-size` | 100 | DOIs per reference check and per saved part |
 | `--consolidate-only` | | Only merge saved parts into the output, assess nothing |
 | `--merge` | | Afterwards, run [`merge_results.py`](merge_results.py) on the run (see below) |
@@ -42,7 +42,7 @@ python scripts/data_analysis/run_analysis.py --tool all --run zenodo --shard 3/4
     --input scripts/data_acquisition/data/zenodo_latest.csv
 ```
 
-`--tool all` (or several names, `--tool fuji fair_enough`) starts one process per tool, all at the same time, with the same options. Each is a normal single-tool run: its own output file, lock, reference check, resume and `--workers` (FAIR-Checker still capped at 1), so the slowest tool doesn't hold the others back. Every log line carries the tool name. Ctrl+C stops all of them; re-run the same command to resume. `--output` isn't allowed here, and `--merge` runs once, after all tools have stopped.
+`--tool all` (or several names, `--tool fuji fair_enough`) starts one process per tool, all at the same time, with the same options. Each is a normal single-tool run: its own output file, lock, reference check, resume and `--workers` (FAIR-Checker and FAIR EVA still capped at 1), so the slowest tool doesn't hold the others back. Every log line carries the tool name. Ctrl+C stops all of them; re-run the same command to resume. `--output` isn't allowed here, and `--merge` runs once, after all tools have stopped.
 
 The tools share the machine's public IP, so they also share Zenodo's and DataCite's rate limits (see [Running on several machines](#running-on-several-machines)).
 
@@ -65,7 +65,6 @@ python scripts/data_analysis/merge_results.py fuji.parquet fair_enough.csv --out
 - **Full outer join:** a DOI assessed by only some tools still gets a row, with the other tools' columns empty. Rows are sorted by `doi`.
 - **No renaming needed:** every column except `doi` already carries its tool's prefix (F-UJI's `resolved_url` and `normalized_object_identifier` exist only there), so the merged file has the same column names as the per-tool files.
 - **Shards are stacked first:** a tool's shard files become one table before the join. A DOI found in two files of the same tool (e.g. a full run and its shards both given) stops the merge, since the join would duplicate it.
-- FAIR EVA isn't registered, so it's only included when its file is named.
 
 ## Running on several machines
 
@@ -129,7 +128,7 @@ Measured on 2026-10-21 with F-UJI. The same 50 DOIs (`--limit 50` of `datasets_l
 
 ## Notes
 
-- **Prefer Parquet.** `fuji_results`, `fair_enough_results` and `fair_checker_results` hold the full response (~80 KB per DOI as JSON for F-UJI). Parquet compresses it heavily; CSV doesn't.
+- **Prefer Parquet.** The `<tool>_results` columns hold the full response (~80 KB per DOI as JSON for F-UJI). Parquet compresses it heavily; CSV doesn't.
 - **Results are a snapshot of the live web.** The tool reads the repository's pages as they are at run time, so the same DOI can score differently on another day. `fuji_assessed_at` records when each DOI was assessed.
 - **Joining with the input:** every tool's output has `doi`, so join on it, e.g. in DuckDB: `SELECT * FROM 'datasets_latest.parquet' d JOIN 'data/pilot/fuji.parquet' f USING (doi)`.
 - **Adding a tool:**
@@ -274,9 +273,9 @@ Tests: `pytest scripts/data_analysis/tests`
 | `fair_checker_results` | string | The full FAIR-Checker response (the list of 12 metrics) as JSON |
 | `fair_checker_error` | string | Empty on success, otherwise why the assessment failed |
 
-## FAIR EVA (adapter only, not registered)
+## FAIR EVA (`--tool fair_eva`)
 
-> **Not available as `--tool` yet.** The adapter ([`tools/fair_eva.py`](tools/fair_eva.py)) is written and tested but not registered in [`tools/__init__.py`](tools/__init__.py), because FAIR EVA can't assess this corpus: it reads a record's metadata over OAI-PMH, and neither Kaggle nor Hugging Face has an OAI-PMH endpoint. With Zenodo's endpoint every Kaggle/HF DOI fails with HTTP 400 (`Problem accessing (meta)data from repository`). Details and the one route found (DataCite's OAI-PMH endpoint, which needs a plugin fix): [`tools/fair-eva-setup/README.md`](../../tools/fair-eva-setup/README.md#kaggle-and-hugging-face-dois). To enable it: add `"fair_eva": FairEvaTool` to `TOOLS`.
+> **Zenodo DOIs only.** FAIR EVA reads a record's metadata over OAI-PMH, and neither Kaggle nor Hugging Face has an OAI-PMH endpoint. With Zenodo's endpoint every Kaggle/HF DOI fails with HTTP 400 (`Problem accessing (meta)data from repository`) and gets an error row: empty scores, the reason in `fair_eva_error`. Error rows are retried on every resume, so a re-run of a Kaggle/HF input asks for all of them again. Details and the one route found (DataCite's OAI-PMH endpoint, which needs a plugin fix): [`tools/fair-eva-setup/README.md`](../../tools/fair-eva-setup/README.md#kaggle-and-hugging-face-dois).
 
 - **API:** `POST http://127.0.0.1:9090/v1.0/rda/rda_all` (override with `FAIR_EVA_URL`) with `{"id": "<doi>", "repo": "oai_pmh", "api_endpoint": "https://zenodo.org/oai2d", "lang": "en"}` (the same as `tools/fair-eva-setup/test-fair-eva.ps1`; override the OAI-PMH endpoint with `FAIR_EVA_OAI_ENDPOINT`), with a 900 s timeout. No login.
 - **What it scores:** 41 RDA indicators under `findable` (7), `accessible` (12), `interoperable` (12) and `reusable` (10), each with `earned` points (0–100) out of `total` (100). The API returns no total, and none is computed here. Each indicator's weight, status and messages are in `fair_eva_results`. Indicators with the same value for every record: [`tools/fair-eva-setup/README.md`](../../tools/fair-eva-setup/README.md#known-limitations-kept-as-is).
@@ -287,8 +286,6 @@ Tests: `pytest scripts/data_analysis/tests`
 **Error rows** have only `doi` and `fair_eva_error` set. That happens on a non-200 status (400 when the OAI-PMH endpoint has no record for the DOI, 500 when any indicator fails), a timeout, a connection error, a body that isn't JSON, or a response missing any of the 41 indicators.
 
 ### Columns: fair_eva
-
-`tests/test_fair_eva.py` checks this table, since the adapter isn't registered.
 
 | Column | Type | Meaning |
 |---|---|---|

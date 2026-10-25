@@ -116,7 +116,7 @@ And: **send requests one at a time.** Each request attaches its log collector to
 
 ## Kaggle and Hugging Face DOIs
 
-**FAIR EVA can't assess them with this setup.** Checked 2026-10-23 with `10.34740/kaggle/ds/697352` and `10.57967/hf/11054`. The analysis adapter exists but is not registered for this reason (see [`scripts/data_analysis/README.md`](../../scripts/data_analysis/README.md#fair-eva-adapter-only-not-registered)).
+**FAIR EVA can't assess them with this setup.** Checked 2026-10-23 with `10.34740/kaggle/ds/697352` and `10.57967/hf/11054`. `--tool fair_eva` gives these DOIs error rows with empty scores (see [`scripts/data_analysis/README.md`](../../scripts/data_analysis/README.md#fair-eva---tool-fair_eva)).
 
 **Why:** the oai_pmh plugin first fetches the record's Dublin Core metadata from the OAI-PMH endpoint in `api_endpoint`. Zenodo's endpoint (`https://zenodo.org/oai2d`) only has Zenodo records: every identifier form the plugin tries gets 422, the metadata stays empty, and FAIR EVA answers **HTTP 400** `Error while initiating oai_pmh plugin: Problem accessing (meta)data from repository <https://zenodo.org/oai2d>`. No indicator runs.
 

@@ -1,8 +1,8 @@
 """FAIR EVA adapter: calls the local FAIR EVA (tools/fair-eva-setup) and maps its response to one row.
 The API returns 41 RDA indicators and no total, so none is computed here.
 
-Not registered in tools/__init__.py: FAIR EVA reads a record's metadata over OAI-PMH, and neither
-Kaggle nor Hugging Face has an OAI-PMH endpoint (see the README)."""
+FAIR EVA reads a record's metadata over OAI-PMH, and neither Kaggle nor Hugging Face has an OAI-PMH
+endpoint, so their DOIs get error rows with empty scores (see the README)."""
 
 import json
 import os

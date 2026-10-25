@@ -1,15 +1,12 @@
-"""FAIR EVA adapter mapping against the saved reference response. The adapter is not registered
-(see tools/fair_eva.py), so test_fuji's README check doesn't cover it; this file checks its columns."""
+"""FAIR EVA adapter mapping against the saved reference response."""
 
 import json
-import re
 from pathlib import Path
 
 from tools.fair_eva import COLUMNS, FairEvaTool
 
 REFERENCE = (Path(__file__).resolve().parents[3] / "tools" / "fair-eva-setup" / "results"
              / "10.5281_zenodo.8435696.json")
-README = Path(__file__).resolve().parents[1] / "README.md"
 
 
 def load_reference():
@@ -56,10 +53,3 @@ def test_missing_indicator_raises(monkeypatch):
         assert "reusable/rda_r1_01m" in str(e)
     else:
         raise AssertionError("expected RuntimeError")
-
-
-def test_readme_documents_every_column():
-    text = README.read_text(encoding="utf-8")
-    section = text.split("### Columns: fair_eva\n", 1)[1].split("\n#", 1)[0]
-    documented = re.findall(r"^\| `([^`]+)` \|", section, flags=re.M)
-    assert documented == COLUMNS
