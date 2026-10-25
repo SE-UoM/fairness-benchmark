@@ -5,11 +5,14 @@ tool) -> save (CSV or Parquet). See scripts/data_analysis/README.md.
     python scripts/data_analysis/run_analysis.py --tool fuji --run pilot \
         --input scripts/data_acquisition/data/interim/datasets_latest.parquet --limit 1000
 
-Re-running the same command resumes: DOIs with a saved result are skipped, failed ones retried.
+`--tool all` (or several names) runs every tool at the same time, each in its own process with its
+own output file. Re-running the same command resumes: DOIs with a saved result are skipped, failed
+ones retried.
 """
 
 import argparse
 import logging
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,9 +39,34 @@ def shard_arg(value):
     return k, n
 
 
+def run_tools(args, names):
+    """One process per tool, all at the same time; returns the first non-zero exit code. Ctrl+C reaches the
+    children too (same console), so this only waits for them to save and stop."""
+    common = ["--doi-column", args.doi_column, "--workers", str(args.workers),
+              "--batch-size", str(args.batch_size)]
+    for flag, value in (("--input", args.input), ("--run", args.run), ("--limit", args.limit),
+                        ("--shard", args.shard and "%d/%d" % args.shard)):
+        if value is not None:
+            common += [flag, str(value)]
+    if args.consolidate_only:
+        common.append("--consolidate-only")
+    procs = [subprocess.Popen([sys.executable, __file__, "--tool", name, *common]) for name in names]
+    status = 0
+    for proc in procs:
+        while True:
+            try:
+                code = proc.wait()
+                break
+            except KeyboardInterrupt:
+                logger.warning("interrupted: waiting for the tools to save their batches and stop")
+        status = status or code
+    return status
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--tool", required=True, choices=TOOLS)
+    p.add_argument("--tool", required=True, nargs="+", choices=[*TOOLS, "all"],
+                   help="one or more tools, or all; several run at the same time, one process each")
     p.add_argument("--input", help=".csv or .parquet file with DOIs (not needed with --consolidate-only)")
     p.add_argument("--run", help="run name: results go to scripts/data_analysis/data/<RUN>/<tool>.parquet")
     p.add_argument("--output", help="result file instead of the --run default")
@@ -56,8 +84,19 @@ def main(argv=None):
         p.error("--input is required unless --consolidate-only is given")
     if not args.run and (args.merge or not args.output):
         p.error("--run is required (unless --output is given without --merge)")
+    names = list(TOOLS) if "all" in args.tool else list(dict.fromkeys(args.tool))
+    if len(names) > 1:
+        if args.output:
+            p.error("--output takes one tool; with several, each writes to its --run file")
+        status = run_tools(args, names)
+        if args.merge:
+            status = merge_results.main(["--run", args.run]) or status
+        return status
 
-    tool_cls = TOOLS[args.tool]
+    tool_cls = TOOLS[names[0]]
+    # The tool name on every line, so the logs of tools running side by side can be told apart
+    logging.basicConfig(force=True, level=logging.INFO,
+                        format=f"%(asctime)s - %(levelname)s - {tool_cls.name} - %(message)s")
     max_workers = getattr(tool_cls, "max_workers", None)
     if max_workers and args.workers > max_workers:
         logger.info("%s handles at most %d request(s) at a time: --workers %d -> %d",
