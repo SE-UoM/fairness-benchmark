@@ -29,15 +29,17 @@ def test_baseline_failure_stops_before_any_doi():
     assert tool.calls == ["ref"]
 
 
-def test_reference_drop_discards_and_retries_with_one_worker(monkeypatch):
+def test_reference_drop_halves_workers_and_clean_batches_double_them_back(monkeypatch):
     workers_seen = []
     real = process._run_batch
     monkeypatch.setattr(process, "_run_batch", lambda t, b, w, *a: (workers_seen.append(w), real(t, b, w))[1])
-    # baseline 1.0, batch 1 ok, batch 2 drops to 0.5, recovery re-check 1.0, retried batch 2 ok
-    tool = FakeTool(ref_values=[1.0, 1.0, 0.5, 1.0, 1.0])
-    batches = run(tool, [f"d{i}" for i in range(6)])
-    assert [[r["doi"] for r in b] for b in batches] == [["d0", "d1", "d2"], ["d3", "d4", "d5"]]
-    assert workers_seen == [4, 4, 1]
+    # baseline 1.0, batch 1 ok, batch 2 drops twice (each followed by a recovery re-check 1.0),
+    # retried batch 2 ok, then batches 3 and 4 ok
+    tool = FakeTool(ref_values=[1.0, 1.0, 0.5, 1.0, 0.5, 1.0, 1.0])
+    batches = run(tool, [f"d{i}" for i in range(12)])
+    assert [[r["doi"] for r in b] for b in batches] == [
+        ["d0", "d1", "d2"], ["d3", "d4", "d5"], ["d6", "d7", "d8"], ["d9", "d10", "d11"]]
+    assert workers_seen == [4, 4, 2, 1, 2, 4]
 
 
 def test_reference_never_recovers_keeps_saved_batches():

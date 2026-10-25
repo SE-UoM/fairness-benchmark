@@ -80,6 +80,7 @@ def run(tool, dois, workers, batch_size, on_batch, wait=RECHECK_WAIT):
     logger.info("baseline %s of %s = %s", tool.check_column, tool.reference_doi, baseline)
 
     start, done, errors = time.monotonic(), 0, 0
+    max_workers = workers
     n_batches = -(-len(dois) // batch_size)
 
     def log_progress(batch_no, finished_in_batch):
@@ -96,15 +97,20 @@ def run(tool, dois, workers, batch_size, on_batch, wait=RECHECK_WAIT):
             rows, value = _run_batch(tool, batch, workers, lambda f: log_progress(batch_no, f))
             if value == baseline:
                 break
+            # Halve on throttling, double back after each clean batch: the run settles near the
+            # load the remote servers accept instead of staying at 1 worker for good
+            workers = max(1, workers // 2)
             logger.warning("reference %s = %s, baseline %s: discarding batch of %d (attempt %d/%d), "
-                           "continuing with 1 worker", tool.reference_doi, value, baseline, len(batch),
-                           attempt, MAX_BATCH_ATTEMPTS)
-            workers = 1
+                           "continuing with %d worker(s)", tool.reference_doi, value, baseline, len(batch),
+                           attempt, MAX_BATCH_ATTEMPTS, workers)
             _wait_for_recovery(tool, baseline, wait)
         else:
             raise ReferenceCheckFailed(f"batch starting at {batch[0]} failed its reference check "
                                        f"{MAX_BATCH_ATTEMPTS} times")
         on_batch(rows)
+        if workers < max_workers:
+            workers = min(max_workers, workers * 2)
+            logger.info("batch passed its reference check: %d worker(s)", workers)
         done += len(rows)
         errors += sum(1 for r in rows if r.get(f"{tool.name}_error"))
         log_progress(batch_no, 0)
