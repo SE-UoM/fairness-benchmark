@@ -13,7 +13,7 @@ python scripts/data_analysis/run_analysis.py --tool fuji --run pilot `
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--tool` | required | Which tool to run (`fuji`, `fair_enough`, `fair_checker`) |
+| `--tool` | required | Which tool(s) to run (`fuji`, `fair_enough`, `fair_checker`), or `all` (see [All tools in one run](#all-tools-in-one-run)) |
 | `--input` | required | `.csv` or `.parquet` file with the DOIs |
 | `--run` | required | Run name: results go to `scripts/data_analysis/data/<RUN>/<tool>.parquet` (with `--shard K/N`: `<tool>_shardKofN.parquet`). One folder per experiment keeps its tools, shards, logs and merged file together |
 | `--output` | the `--run` file | Another result file, `.parquet` or `.csv`, picked by extension |
@@ -28,12 +28,23 @@ python scripts/data_analysis/run_analysis.py --tool fuji --run pilot `
 **Progress.** A line is logged every 30 s while a batch runs, and after each saved batch:
 
 ```
-batch 3/10 | 245/1000 DOIs (24.50%), 2 errors | 33.8 DOIs/min | ETA 0:22:20
+2026-10-24 13:22:33,906 - INFO - fuji - batch 3/10 | 245/1000 DOIs (24.50%), 2 errors | 33.8 DOIs/min | ETA 0:22:20
 ```
 
 The speed and ETA cover the current run only, from its first DOI.
 
 **Resuming.** Run the same command again. DOIs that already have a result are skipped, and DOIs that only have an error row are assessed again. Each DOI ends up with exactly one row: the latest.
+
+### All tools in one run
+
+```powershell
+python scripts/data_analysis/run_analysis.py --tool all --run zenodo --shard 3/4 --merge `
+    --input scripts/data_acquisition/data/zenodo_latest.csv
+```
+
+`--tool all` (or several names, `--tool fuji fair_enough`) starts one process per tool, all at the same time, with the same options. Each is a normal single-tool run: its own output file, lock, reference check, resume and `--workers` (FAIR-Checker still capped at 1), so the slowest tool doesn't hold the others back. Every log line carries the tool name. Ctrl+C stops all of them; re-run the same command to resume. `--output` isn't allowed here, and `--merge` runs once, after all tools have stopped.
+
+The tools share the machine's public IP, so they also share Zenodo's and DataCite's rate limits (see [Running on several machines](#running-on-several-machines)).
 
 ## Merge all tools into one file
 
@@ -87,7 +98,7 @@ The run has three stages, each its own module, plus one adapter per tool:
 - Before the first DOI, the tool's reference DOI is assessed alone. Its score (for FAIR-Checker, which has no total: all 12 metric scores) is the run's **baseline**. If this fails (tool not running, wrong credentials), the run stops.
 - Every batch also assesses the reference DOI, as its last job.
 - **If the reference matches the baseline,** the batch is saved.
-- **If it doesn't,** the whole batch is thrown away and the run continues with 1 worker. It re-checks the reference alone every 60 s until it matches again, then redoes the batch.
+- **If it doesn't,** the whole batch is thrown away and the workers are halved (at least 1). It re-checks the reference alone every 60 s until it matches again, then redoes the batch. Each batch that passes doubles the workers again, up to `--workers`, so the run settles near the load the remote servers accept.
 - The run stops after 10 failed re-checks, or after the same batch fails 3 times. Batches saved before that are kept.
 
 What it doesn't catch:
@@ -114,7 +125,7 @@ Measured on 2026-10-21 with F-UJI. The same 50 DOIs (`--limit 50` of `datasets_l
 - **Scores were identical at 2, 4 and 8 workers,** for every DOI and every `fuji_score_percent_*` column.
 - **The 1-worker run differed on one DOI.** `10.57451/lhd.a.nb2pwr.49821.1` scored I1 0 instead of 100 (FAIR 57.69 instead of 65.38). That's a remote glitch, not concurrency: the parallel runs agree with each other and with the neighbouring DOIs of the same series.
 - **The default is 8,** the fastest setting.
-- **Caveat:** 48 of these 50 DOIs are from one repository (NIFS), so this doesn't show how Zenodo or DataCite react to 8 parallel requests. If they throttle, the reference check discards the batch and drops to 1 worker.
+- **Caveat:** 48 of these 50 DOIs are from one repository (NIFS), so this doesn't show how Zenodo or DataCite react to 8 parallel requests. If they throttle, the reference check discards the batch and halves the workers until batches pass again.
 
 ## Notes
 
